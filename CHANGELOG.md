@@ -2,6 +2,8 @@
 
 ## Unreleased: first release, one academy
 
+- Phone layout fixes for staff. In the class roster, Cancel booking is an icon on narrow screens, so the student's name is readable. A join request no longer shows the "awaiting approval" tag or the membership line, and Approve and Decline sit under the details.
+
 - Token pages use the gym's time zone (ADR 165 addendum). An academy with no saved zone now uses the zone most of its class templates use on the drop-in form, the academy page and the desk tablet, the same as the signed-in app, instead of UTC.
 - Academy page for visitors (ADR 165, spec S8c). `/academy/<drop-in token>` shows the academy, this week's and next week's bookable classes with a Book button into the drop-in form, and only the parts the owner fills in Settings (About, Prices, Your first visit, Rules, Contact, Additional info, and the address when turned on). Staff copy it next to the drop-in link. A class drop-in link now reaches the end of next week. Migrations `0022_visitor_page` and `0023_visitor_more` add the text columns to `entity`.
 - Confirming a payment claim opens a dialog (ADR 164, spec O7). A first payment starts the membership on the day they paid, and the owner can change the start day, the months it covers and the total (`accessPlan.confirmClaim`). Managers confirm the claim as reported.
