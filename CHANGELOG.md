@@ -2,6 +2,8 @@
 
 ## Unreleased: first release, one academy
 
+- The class roster shows attendance marks only once the class has started (spec O5). Before that, each row is one line with the name and, for the owner, a Cancel button that asks to confirm.
+- Students opens on Members when there are no requests to approve (spec O4). With requests waiting it still opens on Requests.
 - Phone layout fixes for staff. In the class roster, Cancel booking is an icon on narrow screens, so the student's name is readable. A join request no longer shows the "awaiting approval" tag or the membership line, and Approve and Decline sit under the details.
 
 - Token pages use the gym's time zone (ADR 165 addendum). An academy with no saved zone now uses the zone most of its class templates use on the drop-in form, the academy page and the desk tablet, the same as the signed-in app, instead of UTC.
