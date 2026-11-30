@@ -292,35 +292,37 @@ export function Schedule({
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pr-10">
                 <DialogTitle className="pr-0">{detail.title}</DialogTitle>
-                {detail.discipline && (
-                  <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                    <span
-                      aria-hidden
-                      className={cn(
-                        "size-2 rounded-full",
-                        disciplineDot(hueOf(detail.discipline)),
-                      )}
-                    />
-                    {detail.discipline}
-                  </span>
-                )}
+                {detail.discipline &&
+                  detail.discipline.toLowerCase() !==
+                    detail.title.toLowerCase() && (
+                    <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "size-2 rounded-full",
+                          disciplineDot(hueOf(detail.discipline)),
+                        )}
+                      />
+                      {detail.discipline}
+                    </span>
+                  )}
                 {detail.status === "cancelled" && (
                   <Badge tone="error">cancelled</Badge>
                 )}
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                <DialogDescription className="tabular-nums">
-                  {dayShortFmt.format(new Date(detail.startsAt))},{" "}
-                  {timeFmt.format(new Date(detail.startsAt))} for{" "}
-                  {detail.durationMinutes} min
-                </DialogDescription>
+              <DialogDescription className="tabular-nums">
+                {dayShortFmt.format(new Date(detail.startsAt))},{" "}
+                {timeFmt.format(new Date(detail.startsAt))} for{" "}
+                {detail.durationMinutes} min
+              </DialogDescription>
+              <div className="-mx-2.5 flex flex-wrap items-center justify-between gap-x-4 empty:hidden">
                 <ClassDropInLink cls={detail} />
                 {detailTemplate && onOpenTemplate && (
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="-mr-2"
+                    className="ml-auto"
                     onClick={() => {
                       setDetailId(null);
                       onOpenTemplate(detailTemplate.id);

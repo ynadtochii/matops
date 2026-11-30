@@ -212,17 +212,9 @@ export function Members() {
     setOpenId((current) => (current === id ? null : id));
 
   const tabParam = searchParams.get("tab");
-  const [tab, setTab] = useState<MemberTab>(
-    isMemberTab(tabParam)
-      ? tabParam
-      : memberParam !== null
-        ? "members"
-        : "requests",
+  const [tab, setTab] = useState<MemberTab | null>(
+    isMemberTab(tabParam) ? tabParam : memberParam !== null ? "members" : null,
   );
-  // Drop-in leads are owner-only (`dropIn.list`), so an instructor arriving on
-  // `?tab=leads` lands on the queue they can actually clear (ADR 75).
-  const shownTab: MemberTab =
-    (tab === "leads" || tab === "archived") && !owner ? "requests" : tab;
 
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
@@ -328,6 +320,17 @@ export function Members() {
           m.erasureRequestedAt !== null,
       )
     : [];
+  // With nothing to approve, open on the roster. Chosen once, after the first
+  // load, so clearing the last request keeps the "No one is waiting" view.
+  if (tab === null && memberList.data) {
+    setTab(pending.length + eraseRequests.length > 0 ? "requests" : "members");
+  }
+  // Drop-in leads are owner-only (`dropIn.list`), so an instructor arriving on
+  // `?tab=leads` lands on the queue they can actually clear (ADR 75).
+  const shownTab: MemberTab =
+    tab === null || ((tab === "leads" || tab === "archived") && !owner)
+      ? "requests"
+      : tab;
   const active = members.filter((m) => m.status !== "pending");
   const archived = archivedList.data ?? [];
   const shownActive = active.filter(

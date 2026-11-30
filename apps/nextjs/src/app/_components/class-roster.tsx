@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarX, Check, Plus, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 
 import type { RouterOutputs } from "@matops/api";
 import type { BadgeTone } from "@matops/ui/badge";
@@ -17,6 +17,7 @@ import {
   signupBeltLabel,
 } from "@matops/domain";
 import { cn } from "@matops/ui";
+import { ConfirmDialog } from "@matops/ui/alert-dialog";
 import { Badge } from "@matops/ui/badge";
 import { Button } from "@matops/ui/button";
 import { Checkbox } from "@matops/ui/checkbox";
@@ -159,7 +160,8 @@ export function ClassRoster({
     now,
     runsBranch(academy),
   );
-  const canMark = writeAccess !== "closed";
+  const started = new Date(cls.startsAt).getTime() <= now.getTime();
+  const canMark = started && writeAccess !== "closed";
   const reasonRequired = writeAccess === "reason-required";
   const reason = correctionReason.trim();
   const correctionReady = !reasonRequired || reason.length >= 3;
@@ -572,7 +574,9 @@ export function ClassRoster({
         <EmptyState title="No members listed.">
           {canMark
             ? "Add any members who attended without booking below."
-            : "This class has no member attendance records."}
+            : started
+              ? "This class has no member attendance records."
+              : "No one has booked yet."}
         </EmptyState>
       ) : (
         <ul className={cn(ROSTER_LIST, "max-h-none overflow-visible")}>
@@ -581,19 +585,13 @@ export function ClassRoster({
             const absent = r.attendanceStatus === "absent";
             const name = r.name ?? "Member";
             return (
-              <li
-                key={r.studentId}
-                className={cn(ROSTER_ROW, "flex-wrap sm:flex-nowrap")}
-              >
+              <li key={r.studentId} className={ROSTER_ROW}>
                 <Avatar
                   src={r.avatarUrl}
                   name={name}
                   className="text-2xs size-6"
                 />
-                <span
-                  className="min-w-0 flex-1 basis-[calc(100%-2.5rem)] truncate text-sm sm:basis-0"
-                  title={name}
-                >
+                <span className="min-w-0 flex-1 truncate text-sm" title={name}>
                   {name}
                 </span>
                 {!canMark && ended && (
@@ -607,29 +605,41 @@ export function ClassRoster({
                 {r.bookingStatus === "booked" &&
                   r.bookingTier === "provisional" && <RowTag>pending</RowTag>}
                 {canCancelBookings && r.bookingStatus === "booked" && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={cancelFor.isPending}
-                    busy={
-                      cancelFor.isPending &&
-                      cancelFor.variables.personId === r.studentId
+                  <ConfirmDialog
+                    title={`Cancel ${name}'s booking?`}
+                    description="Their place goes back to the class. They can book again."
+                    confirmLabel="Cancel booking"
+                    cancelLabel="Keep booking"
+                    variant="destructive"
+                    onConfirm={async () => {
+                      await cancelFor.mutateAsync({
+                        classId,
+                        personId: r.studentId,
+                      });
+                    }}
+                    trigger={
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={cancelFor.isPending}
+                        busy={
+                          cancelFor.isPending &&
+                          cancelFor.variables.personId === r.studentId
+                        }
+                        aria-label={`Cancel booking for ${name}`}
+                      >
+                        <X aria-hidden className="size-3.5" />
+                        Cancel
+                      </Button>
                     }
-                    aria-label={`Cancel booking for ${name}`}
-                    onClick={() =>
-                      cancelFor.mutate({ classId, personId: r.studentId })
-                    }
-                  >
-                    <CalendarX aria-hidden className="size-3.5" />
-                    <span className="hidden sm:inline">Cancel booking</span>
-                  </Button>
+                  />
                 )}
                 {canMark && (
                   <div
                     role="group"
                     aria-label={`Attendance for ${name}`}
-                    className="border-border ml-auto flex shrink-0 gap-0.5 rounded-md border p-0.5 sm:ml-0"
+                    className="border-border flex shrink-0 gap-0.5 rounded-md border p-0.5"
                   >
                     <button
                       type="button"
