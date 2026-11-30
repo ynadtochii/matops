@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Plus, X } from "lucide-react";
+import { CalendarX, Check, Plus, X } from "lucide-react";
 
 import type { RouterOutputs } from "@matops/api";
 import type { BadgeTone } from "@matops/ui/badge";
@@ -581,13 +581,19 @@ export function ClassRoster({
             const absent = r.attendanceStatus === "absent";
             const name = r.name ?? "Member";
             return (
-              <li key={r.studentId} className={ROSTER_ROW}>
+              <li
+                key={r.studentId}
+                className={cn(ROSTER_ROW, "flex-wrap sm:flex-nowrap")}
+              >
                 <Avatar
                   src={r.avatarUrl}
                   name={name}
                   className="text-2xs size-6"
                 />
-                <span className="min-w-0 flex-1 truncate text-sm" title={name}>
+                <span
+                  className="min-w-0 flex-1 basis-[calc(100%-2.5rem)] truncate text-sm sm:basis-0"
+                  title={name}
+                >
                   {name}
                 </span>
                 {!canMark && ended && (
@@ -615,14 +621,15 @@ export function ClassRoster({
                       cancelFor.mutate({ classId, personId: r.studentId })
                     }
                   >
-                    Cancel booking
+                    <CalendarX aria-hidden className="size-3.5" />
+                    <span className="hidden sm:inline">Cancel booking</span>
                   </Button>
                 )}
                 {canMark && (
                   <div
                     role="group"
                     aria-label={`Attendance for ${name}`}
-                    className="border-border flex shrink-0 gap-0.5 rounded-md border p-0.5"
+                    className="border-border ml-auto flex shrink-0 gap-0.5 rounded-md border p-0.5 sm:ml-0"
                   >
                     <button
                       type="button"

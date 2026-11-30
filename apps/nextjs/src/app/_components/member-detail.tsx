@@ -80,9 +80,12 @@ export function MemberRow({
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-foreground truncate font-medium">{m.name}</span>
           {m.status === "suspended" && <Badge>suspended</Badge>}
-          {!isStaffRole(m) && m.membership && m.membership.verdict !== "ok" && (
-            <Badge tone="error">{MEMBERSHIP_TAG[m.membership.verdict]}</Badge>
-          )}
+          {m.status !== "pending" &&
+            !isStaffRole(m) &&
+            m.membership &&
+            m.membership.verdict !== "ok" && (
+              <Badge tone="error">{MEMBERSHIP_TAG[m.membership.verdict]}</Badge>
+            )}
         </span>
         <span className="text-muted-foreground flex min-w-0 flex-wrap gap-x-3 text-sm">
           {label && <span className="text-foreground-secondary">{label}</span>}
@@ -101,11 +104,14 @@ export function MemberRow({
             Covered by {m.membership.planNames.join(", ")}
           </span>
         )}
-        {!isStaffRole(m) && m.membership && !m.membership.covered && (
-          <span className="text-muted-foreground text-sm">
-            Joined this branch, no membership covers it
-          </span>
-        )}
+        {m.status !== "pending" &&
+          !isStaffRole(m) &&
+          m.membership &&
+          !m.membership.covered && (
+            <span className="text-muted-foreground text-sm">
+              Joined this branch, no membership covers it
+            </span>
+          )}
       </span>
       {m.visitCount > 0 && (
         <span
@@ -120,7 +126,12 @@ export function MemberRow({
     </>
   );
   return (
-    <div className="flex min-h-14 items-center gap-2 px-2 py-2">
+    <div
+      className={cn(
+        "flex min-h-14 items-center gap-2 px-2 py-2",
+        m.status === "pending" && "flex-wrap sm:flex-nowrap",
+      )}
+    >
       {onToggle ? (
         <button
           type="button"
@@ -144,7 +155,13 @@ export function MemberRow({
           {name}
         </div>
       )}
-      <div className="flex shrink-0 flex-wrap justify-end gap-2">
+      <div
+        className={cn(
+          "flex shrink-0 flex-wrap justify-end gap-2",
+          m.status === "pending" &&
+            "basis-full pl-13 sm:basis-auto sm:pl-0 [&>*]:flex-1 sm:[&>*]:flex-none",
+        )}
+      >
         {children}
       </div>
     </div>
