@@ -245,6 +245,7 @@ describe("recording a payment with the day it was paid (ADR 166)", () => {
       assignmentId: mover,
       nextPaymentOn: "2026-12-20",
     });
+    vi.setSystemTime(new Date("2026-12-08T12:05:00Z"));
     await owner().accessPlan.changePaymentDate({
       assignmentId: mover,
       nextPaymentOn: "2026-12-22",
