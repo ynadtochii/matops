@@ -40,6 +40,7 @@ import {
   CASH_PAID_ON_MAX_DAYS,
   cashPaidOnProblem,
   claimStartDay,
+  claimStartMin,
   claimStartProblem,
   currentPeriod,
   earliestKey,
@@ -66,7 +67,6 @@ import {
   periodOf,
   periodsFrom,
   periodsOverlap,
-  periodStart,
   priceForMonth,
   RECEIPT_READ_SECONDS,
   RECORD_BACKDATE_MONTHS,
@@ -702,6 +702,7 @@ export const monthPaymentProcedures = {
         month,
         startMonth: a.startMonth,
         joinedOn: a.startsOn,
+        periodWeeks: a.periodWeeks,
         policy: calendar,
       });
       const deadline = record?.deadline ?? computedDeadline;
@@ -1100,7 +1101,7 @@ export const monthPaymentProcedures = {
                 ? claimStartDay({ cashPaidOn: r.cashPaidOn, reportedOn })
                 : startMonth,
               joinedOn: startsOn,
-              startMin: periodStart(reportedOn, -1),
+              startMin: claimStartMin(reportedOn, periodWeeks),
               startMax: localDateISO(new Date(), timeZone),
               months,
               totalMinor: purchaseTotalMinor ?? priceMinor,
@@ -1487,14 +1488,19 @@ export const monthPaymentProcedures = {
       }
       const moveStart = startEditable && startsOn !== loaded.startMonth;
       if (moveStart) {
-        const problem = claimStartProblem({ startsOn, today, reportedOn });
+        const problem = claimStartProblem({
+          startsOn,
+          today,
+          reportedOn,
+          periodWeeks: loaded.periodWeeks,
+        });
         if (problem) {
           throw new TRPCError({
             code: "BAD_REQUEST",
             message:
               problem === "after_today"
                 ? "Pick today or an earlier day to start."
-                : `Pick a start day from ${formatDay(periodStart(reportedOn, -1))}.`,
+                : `Pick a start day from ${formatDay(claimStartMin(reportedOn, loaded.periodWeeks))}.`,
           });
         }
       }

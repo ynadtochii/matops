@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { PeriodSchedule } from "../src/membership-period";
 import type { UpfrontRule } from "../src/upfront";
+import { graceDaysFor, payDeadline } from "../src/membership-month";
 import {
   nextPeriod,
   paymentsPerYear,
@@ -132,5 +133,32 @@ describe("week wording", () => {
       /^From 6 periods \(24 weeks\): .*52.* per 4 weeks$/,
     );
     expect(upfrontRuleLabel(tenOff, "EUR")).toBe("From 3 months: 10% off");
+  });
+});
+
+describe("grace days shorter than a period", () => {
+  const deadline = (month: string, periodWeeks: number, graceDays: number) =>
+    payDeadline({
+      month,
+      startMonth: "2026-12-02",
+      joinedOn: "2026-12-02",
+      periodWeeks,
+      policy: { graceDays, timeZone: "UTC" },
+    }).toISOString();
+
+  it("ends a 1-week period's grace before the next period starts", () => {
+    expect(deadline("2026-12-09", 1, 7)).toBe("2026-12-15T00:00:00.000Z");
+  });
+
+  it("caps 2-week periods at 13 days", () => {
+    expect(deadline("2026-12-16", 2, 14)).toBe("2026-12-29T00:00:00.000Z");
+    expect(deadline("2026-12-16", 2, 21)).toBe("2026-12-29T00:00:00.000Z");
+    expect(deadline("2026-12-16", 2, 5)).toBe("2026-12-21T00:00:00.000Z");
+  });
+
+  it("leaves month periods alone", () => {
+    expect(graceDaysFor(28, null)).toBe(28);
+    expect(graceDaysFor(28, 4)).toBe(27);
+    expect(graceDaysFor(7, 4)).toBe(7);
   });
 });

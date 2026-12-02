@@ -23,3 +23,12 @@ Migration `0026_period_weeks`, structure only: `membership_policy.period_weeks` 
 
 - No per-plan length. It can come later with no data change, because the length is already saved on each membership.
 - No proration between lengths.
+
+## Addendum, 2026-12-02: review fixes
+
+1. **Grace is shorter than a period.** `payDeadline` takes the membership's `periodWeeks` and uses `graceDaysFor`, which caps the owner's grace days at 7 x N - 1 for N-week periods. Without the cap, 1-week periods with the default 7 grace days put every deadline on the next period start, so an unpaid student was never blocked. Every caller passes the membership's own length, so a running membership uses its own cap. Days to pay in Setup shows the cap when the saved number is higher. Month periods keep the 0 to 28 range.
+2. **Switching length** keeps each holder's length, so plan prices now mean a price per new period. The Setup confirm says this. Price labels still follow the gym setting; per-holder price labels are not built.
+3. **Old clients.** `setPolicy` with Calendar months and no `periodWeeks` now clears the stored weeks instead of refusing. Sending weeks with Calendar months is still refused.
+4. **Calendar limits stay calendar limits.** `RECORD_BACKDATE_MONTHS` (Record months, paid on) stays 3 calendar months, which is longer than the longest 8-week period. A claim's start day may go back one calendar month or one full period, whichever is longer (`claimStartMin`), so an 8-week member who reports late can still start inside their first period.
+5. **Export.** The memberships export adds `period_weeks`, and the `period_anchor` and `period_anchor_from` headers it was missing, so every value sits under its own header again. `earlier_anchors` is a list and stays out. There is no membership import to change.
+6. **Payment date.** `setPaymentDate` still accepts any future date. No existing bound fits, so this is left as is.

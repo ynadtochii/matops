@@ -272,6 +272,7 @@ export async function membershipStanding(
       month,
       startMonth: r.startMonth,
       joinedOn: r.startsOn,
+      periodWeeks: r.periodWeeks,
       policy: calendar,
     };
     const computed = payDeadline(shared);

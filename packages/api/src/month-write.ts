@@ -142,6 +142,7 @@ export async function monthEvidence(
       month,
       startMonth: assignment.startMonth,
       joinedOn: assignment.startsOn,
+      periodWeeks: assignment.periodWeeks,
       policy: calendar,
     }),
     calendarTimeZone: calendar.timeZone,

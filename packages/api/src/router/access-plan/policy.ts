@@ -68,9 +68,11 @@ export const membershipPolicyProcedures = {
       const periodMode =
         input.periodMode ?? stored?.periodMode ?? DEFAULT_PERIOD_MODE;
       const periodWeeks =
-        input.periodWeeks === undefined
-          ? (stored?.periodWeeks ?? null)
-          : input.periodWeeks;
+        input.periodWeeks !== undefined
+          ? input.periodWeeks
+          : periodMode === "monthly"
+            ? null
+            : (stored?.periodWeeks ?? null);
       if (periodMode === "monthly" && periodWeeks !== null) {
         throw new TRPCError({
           code: "BAD_REQUEST",

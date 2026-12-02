@@ -265,6 +265,7 @@ export async function loadMembershipAccess(
           month,
           startMonth: a.startMonth,
           joinedOn: a.startsOn,
+          periodWeeks: a.periodWeeks,
           policy: calendar,
         }),
     }));
@@ -433,6 +434,7 @@ export async function loadRosterStanding(
               month,
               startMonth: a.startMonth,
               joinedOn: a.startsOn,
+              periodWeeks: a.periodWeeks,
               policy: calendar,
             }),
         };
