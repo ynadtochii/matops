@@ -5,8 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   addDays,
-  dateYearFmt,
   formatDay,
+  localDateISO,
   paymentDayLabel,
   paysLabel,
 } from "@matops/domain";
@@ -20,6 +20,7 @@ import { Textarea } from "@matops/ui/textarea";
 import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
+import { useEntity } from "./entity";
 
 const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 
@@ -281,13 +282,17 @@ export function DueDateDialog({
   );
 }
 
-function changeText(event: string, deadline: Date | null): string {
+function changeText(
+  event: string,
+  deadline: Date | null,
+  timeZone: string,
+): string {
   switch (event) {
     case "payment_date_changed":
       return "changed the payment date";
     case "due_date_changed":
       return deadline
-        ? `changed the due date to ${dateYearFmt.format(deadline)}`
+        ? `changed the due date to ${formatDay(localDateISO(deadline, timeZone))}`
         : "changed the due date";
     case "due_date_reset":
       return "reset the due date";
@@ -298,6 +303,7 @@ function changeText(event: string, deadline: Date | null): string {
 
 export function DateChanges({ assignmentId }: { assignmentId: string }) {
   const trpc = useTRPC();
+  const timeZone = useEntity().timeZone ?? "UTC";
   const history = useQuery(
     trpc.accessPlan.dateHistory.queryOptions({ assignmentId }),
   );
@@ -309,8 +315,9 @@ export function DateChanges({ assignmentId }: { assignmentId: string }) {
       <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
         {history.data.map((c) => (
           <li key={c.id}>
-            {dateYearFmt.format(c.createdAt)} · {c.actorName ?? "Someone"} ·{" "}
-            {changeText(c.event, c.deadline)}
+            {formatDay(localDateISO(c.createdAt, timeZone))} ·{" "}
+            {c.actorName ?? "Someone"} ·{" "}
+            {changeText(c.event, c.deadline, timeZone)}
             {c.reason ? ` · ${c.reason}` : ""}
           </li>
         ))}

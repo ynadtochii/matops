@@ -36,3 +36,9 @@ Migration `0024_earlier_anchors`, structure only: `access_assignment.earlier_anc
 - Students still report whole months from today. Only the owner backdates.
 - CSV import and the dev seeds still anchor on the 1st (ADR 163 item 3). The owner converts the live academy by hand with Record months.
 - No proration. A period cut short by a moved payment day keeps no price; its unpaid row is removed.
+
+## Addendum 2026-12-02: managers and kept due dates
+
+- **A manager never moves dates.** `recordPurchase` ignores `paidOn` for anyone who is not an owner, so a manager's Record months always starts at the current period, as before this ADR. It still refuses a manager's Paid on day that is not today. The web form sends Paid on only for the owner. Only the owner can move the payment day or the start, here or with Payment date.
+- **Moved due dates stay where they still fit.** A payment day or start move (Record months or Payment date) now removes only the unpaid rows whose key is no longer a period start. A row on a key that still starts a period keeps its owner due date. When a row with a due date is removed, the audit reason ends with "Due date dropped for" and the period keys, so Date changes shows it. This replaces "Unpaid rows from that period on are removed" in item 3.
+- **Date history is for the owner and managers**, as item 5 says. Both see the Membership tab. The list shows the day of each change and each due date in the academy time zone, not the browser's.
