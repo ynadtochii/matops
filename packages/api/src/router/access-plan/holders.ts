@@ -147,13 +147,18 @@ const PAYMENT_DATE_PROBLEM = {
 
 // A start month that today still falls inside (a CSV import with this
 // month) is joined today, so the new member gets their days to pay from now.
-function joinsToday(startMonth: string, today: string): boolean {
+function joinsToday(
+  startMonth: string,
+  today: string,
+  periodWeeks: number | null,
+): boolean {
   if (startMonth > today) return false;
   const schedule = {
     startMonth,
     endMonth: null,
     periodAnchor: null,
     periodAnchorFrom: null,
+    periodWeeks,
   };
   return periodOf(today, schedule) === startMonth;
 }
@@ -182,11 +187,14 @@ export async function assignOne(
   // The gym's own calendar decides which day "today" is, and a new membership's
   // periods count from the day it starts (ADR 163), or from the 1st of that
   // month in calendar months (ADR 167).
-  const { today, periodMode } = await currentMonthOf(ctx.db);
+  const calendar = await currentMonthOf(ctx.db);
+  const { today, periodMode } = calendar;
+  const periodWeeks = periodMode === "rolling" ? calendar.periodWeeks : null;
   const startMonth =
     input.startMonth ?? periodStartFor(input.startsOn ?? today, periodMode);
   const startsOn =
-    input.startsOn ?? (joinsToday(startMonth, today) ? today : startMonth);
+    input.startsOn ??
+    (joinsToday(startMonth, today, periodWeeks) ? today : startMonth);
 
   const periods = await lockAssignmentsOf(
     ctx.db,
@@ -243,6 +251,7 @@ export async function assignOne(
         assigningEntityId: input.assigningEntityId ?? null,
         startMonth,
         startsOn,
+        periodWeeks,
         assignedBy: ctx.session.user.id,
       })
       .returning({ id: accessAssignment.id });
@@ -288,6 +297,7 @@ export async function lockAssignmentsOf(
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
       earlierAnchors: accessAssignment.earlierAnchors,
+      periodWeeks: accessAssignment.periodWeeks,
       assigningEntityId: accessAssignment.assigningEntityId,
     })
     .from(accessAssignment)
@@ -787,6 +797,7 @@ export const planHolderProcedures = {
           periodAnchor: accessAssignment.periodAnchor,
           periodAnchorFrom: accessAssignment.periodAnchorFrom,
           earlierAnchors: accessAssignment.earlierAnchors,
+          periodWeeks: accessAssignment.periodWeeks,
           assigningEntityId: accessAssignment.assigningEntityId,
         })
         .from(accessAssignment)
@@ -919,6 +930,7 @@ export const planHolderProcedures = {
             .map((c) => c.entityId)
             .sort(),
           periodMode: calendar.periodMode,
+          periodWeeks: r.periodWeeks,
           month: now?.month ?? null,
           monthLabel: now?.periodLabel ?? null,
           paymentDayLabel: paymentDayLabel(paymentDay(r)),

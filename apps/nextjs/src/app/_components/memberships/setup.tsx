@@ -8,9 +8,12 @@ import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 import type { RouterOutputs } from "@matops/api";
 import type { PaymentMethodKind, PeriodMode } from "@matops/domain";
 import {
+  DEFAULT_PERIOD_WEEKS,
   isOwner,
   MAX_PAYMENT_METHODS,
+  MAX_PERIOD_WEEKS,
   PAYMENT_METHOD_DEFAULT_LABEL,
+  paymentsPerYear,
 } from "@matops/domain";
 import { cn } from "@matops/ui";
 import { ConfirmDialog } from "@matops/ui/alert-dialog";
@@ -329,23 +332,27 @@ function GraceDaysForm({
 const PERIOD_MODE_BLURB =
   "Switching changes new memberships and new payments. Existing memberships keep their dates.";
 
-const PERIOD_MODE_TEXT: Record<
-  PeriodMode,
-  { title: string; help: string; other: PeriodMode; switchLabel: string }
-> = {
-  rolling: {
-    title: "Rolling",
-    help: "A month runs from the day the student pays.",
-    other: "monthly",
-    switchLabel: "Use calendar months",
-  },
+type PeriodChoice = "monthly" | "rolling" | "weeks";
+
+const PERIOD_CHOICES: Record<PeriodChoice, { label: string; help: string }> = {
   monthly: {
-    title: "Calendar months",
+    label: "Calendar months",
     help: "Everyone pays on the 1st of the month.",
-    other: "rolling",
-    switchLabel: "Use rolling months",
+  },
+  rolling: {
+    label: "Rolling by month",
+    help: "A month runs from the day the student pays.",
+  },
+  weeks: {
+    label: "Rolling every N weeks",
+    help: "A period runs a set number of weeks from the day the student pays.",
   },
 };
+
+function weeksHelp(weeks: number): string {
+  const every = weeks === 1 ? "Every week" : `Every ${weeks} weeks`;
+  return `${every} means ${paymentsPerYear(weeks)} payments a year.`;
+}
 
 function PeriodModeSection() {
   const trpc = useTRPC();
@@ -387,31 +394,81 @@ function PeriodModeRow({
       onError: (e) => toast.error(e.message || "Couldn't save that."),
     }),
   );
-  const current = PERIOD_MODE_TEXT[policy.periodMode];
-  const next = PERIOD_MODE_TEXT[current.other];
+  const stored: PeriodChoice =
+    policy.periodMode === "monthly"
+      ? "monthly"
+      : policy.periodWeeks
+        ? "weeks"
+        : "rolling";
+  const [choice, setChoice] = useState<PeriodChoice>(stored);
+  const [weeks, setWeeks] = useState(
+    policy.periodWeeks ?? DEFAULT_PERIOD_WEEKS,
+  );
+  const periodWeeks = choice === "weeks" ? weeks : null;
+  const changed = choice !== stored || periodWeeks !== policy.periodWeeks;
+  const help =
+    choice === "weeks" ? weeksHelp(weeks) : PERIOD_CHOICES[choice].help;
 
   return (
-    <div className={LIST}>
-      <SettingsRow title={current.title} description={current.help}>
-        <ConfirmDialog
-          title={`${current.switchLabel}?`}
-          description={`${next.help} ${PERIOD_MODE_BLURB}`}
-          confirmLabel={current.switchLabel}
-          variant="primary"
-          onConfirm={async () => {
-            await save.mutateAsync({
-              graceDays: policy.graceDays,
-              calendarTimeZone: policy.calendarTimeZone,
-              periodMode: current.other,
-            });
-          }}
-          trigger={
-            <Button size="sm" variant="outline" busy={save.isPending}>
-              {current.switchLabel}
-            </Button>
-          }
-        />
-      </SettingsRow>
+    <div className={cn(LIST, "flex flex-wrap items-end gap-3 p-4")}>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="period-choice">Periods</Label>
+        <Select
+          id="period-choice"
+          className="w-56"
+          value={choice}
+          onChange={(e) => setChoice(e.target.value as PeriodChoice)}
+        >
+          {(Object.keys(PERIOD_CHOICES) as PeriodChoice[]).map((c) => (
+            <option key={c} value={c}>
+              {PERIOD_CHOICES[c].label}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {choice === "weeks" && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="period-weeks">Weeks</Label>
+          <Select
+            id="period-weeks"
+            className="w-24"
+            value={String(weeks)}
+            onChange={(e) => setWeeks(Number(e.target.value))}
+          >
+            {Array.from({ length: MAX_PERIOD_WEEKS }, (_, i) => i + 1).map(
+              (n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ),
+            )}
+          </Select>
+        </div>
+      )}
+      <ConfirmDialog
+        title="Change membership periods?"
+        description={`${help} ${PERIOD_MODE_BLURB}`}
+        confirmLabel="Change periods"
+        variant="primary"
+        onConfirm={async () => {
+          await save.mutateAsync({
+            graceDays: policy.graceDays,
+            calendarTimeZone: policy.calendarTimeZone,
+            periodMode: choice === "monthly" ? "monthly" : "rolling",
+            periodWeeks,
+          });
+        }}
+        trigger={
+          <Button
+            size="sm"
+            busy={save.isPending}
+            disabled={!changed || save.isPending}
+          >
+            Save
+          </Button>
+        }
+      />
+      <p className="text-muted-foreground w-full text-sm">{help}</p>
     </div>
   );
 }

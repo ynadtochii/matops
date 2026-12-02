@@ -587,6 +587,7 @@ export const monthPaymentProcedures = {
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
         earlierAnchors: accessAssignment.earlierAnchors,
+        periodWeeks: accessAssignment.periodWeeks,
         createdAt: accessAssignment.createdAt,
       })
       .from(accessAssignment)
@@ -792,6 +793,7 @@ export const monthPaymentProcedures = {
           periodAnchor: accessAssignment.periodAnchor,
           periodAnchorFrom: accessAssignment.periodAnchorFrom,
           earlierAnchors: accessAssignment.earlierAnchors,
+          periodWeeks: accessAssignment.periodWeeks,
           assigningEntityId: accessAssignment.assigningEntityId,
           accountUserId: person.accountUserId,
           userId: accessAssignment.personId,
@@ -981,6 +983,7 @@ export const monthPaymentProcedures = {
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
         earlierAnchors: accessAssignment.earlierAnchors,
+        periodWeeks: accessAssignment.periodWeeks,
         name: person.name,
         email: person.email,
         planName: accessPlan.name,
@@ -1052,6 +1055,7 @@ export const monthPaymentProcedures = {
         periodAnchor,
         periodAnchorFrom,
         earlierAnchors,
+        periodWeeks,
         version,
         priceMinor,
         currency,
@@ -1071,6 +1075,7 @@ export const monthPaymentProcedures = {
           periodAnchor,
           periodAnchorFrom,
           earlierAnchors,
+          periodWeeks,
         };
         const last = periodsFrom(r.month, period, months).at(-1) ?? r.month;
         const reportedOn = localDateISO(r.reportedAt ?? new Date(), timeZone);
@@ -1756,6 +1761,7 @@ export const monthPaymentProcedures = {
             id: accessAssignment.id,
             planId: accessAssignment.planId,
             planName: accessPlan.name,
+            periodWeeks: accessAssignment.periodWeeks,
           })
           .from(accessAssignment)
           .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -1964,6 +1970,7 @@ export const monthPaymentProcedures = {
             change && next
               ? {
                   planName: next.planName,
+                  periodWeeks: next.periodWeeks,
                   effectiveMonth: change.effectiveMonth,
                   effectiveMonthLabel: formatDay(change.effectiveMonth),
                   amount: priceForMonth(

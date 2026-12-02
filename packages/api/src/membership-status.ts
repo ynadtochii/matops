@@ -78,6 +78,7 @@ interface MembershipStanding {
   periodAnchor: string | null;
   periodAnchorFrom: string | null;
   earlierAnchors: readonly { from: string; anchor: string }[];
+  periodWeeks: number | null;
   nextPaymentOn: string;
   paid: boolean;
   /** The day the money came in for a paid period (ADR 166). */
@@ -100,22 +101,28 @@ interface MembershipStanding {
  * The organization's own calendar settings, with the fallbacks the owner may
  * never have opened the screen to set (ADR 126).
  */
-export async function membershipCalendar(
-  db: TenantTx,
-): Promise<{ graceDays: number; timeZone: string; periodMode: PeriodMode }> {
+export async function membershipCalendar(db: TenantTx): Promise<{
+  graceDays: number;
+  timeZone: string;
+  periodMode: PeriodMode;
+  periodWeeks: number | null;
+}> {
   const [policy] = await db
     .select({
       graceDays: membershipPolicy.graceDays,
       calendarTimeZone: membershipPolicy.calendarTimeZone,
       periodMode: membershipPolicy.periodMode,
+      periodWeeks: membershipPolicy.periodWeeks,
     })
     .from(membershipPolicy);
   const periodMode = policy?.periodMode ?? DEFAULT_PERIOD_MODE;
+  const periodWeeks = policy?.periodWeeks ?? null;
   if (policy?.calendarTimeZone) {
     return {
       graceDays: policy.graceDays,
       timeZone: policy.calendarTimeZone,
       periodMode,
+      periodWeeks,
     };
   }
   const [home] = await db
@@ -127,6 +134,7 @@ export async function membershipCalendar(
     graceDays: policy?.graceDays ?? DEFAULT_MEMBERSHIP_GRACE_DAYS,
     timeZone: resolveAcademyTimeZone(home?.timeZone),
     periodMode,
+    periodWeeks,
   };
 }
 
@@ -181,6 +189,7 @@ export async function membershipStanding(
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
       earlierAnchors: accessAssignment.earlierAnchors,
+      periodWeeks: accessAssignment.periodWeeks,
       createdAt: accessAssignment.createdAt,
       startsOn: accessAssignment.startsOn,
       assignedBy: accessAssignment.assignedBy,
@@ -289,6 +298,7 @@ export async function membershipStanding(
       periodAnchor: r.periodAnchor,
       periodAnchorFrom: r.periodAnchorFrom,
       earlierAnchors: r.earlierAnchors,
+      periodWeeks: r.periodWeeks,
       nextPaymentOn: periodBoundary(month, r),
       paid,
       paidOn: paid ? paidOnOf(held, calendar.timeZone) : null,

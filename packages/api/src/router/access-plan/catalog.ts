@@ -269,7 +269,7 @@ export const planCatalogProcedures = {
       })
       .from(accessAssignment);
     const gaps = await coverageGaps(ctx.db);
-    const { month } = await currentMonthOf(ctx.db);
+    const { month, periodMode, periodWeeks } = await currentMonthOf(ctx.db);
     const prices = await ctx.db
       .select({
         planId: accessPlanPrice.planId,
@@ -306,6 +306,7 @@ export const planCatalogProcedures = {
         archived: p.archivedAt !== null,
         staffOnly: p.staffOnly,
         discount: planRule(p),
+        periodWeeks: periodMode === "rolling" ? periodWeeks : null,
         methodsOff: methodsOff
           .filter((o) => o.planId === p.id)
           .map((o) => o.methodId),

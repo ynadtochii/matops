@@ -23,6 +23,8 @@ import {
   formatDay,
   formatMoney,
   paymentMethodUsesReference,
+  periodsLabel,
+  perPeriodLabel,
   upfrontHint,
   upfrontTotal,
 } from "@matops/domain";
@@ -101,6 +103,7 @@ export function ChooseMembership({ mine }: { mine: Mine }) {
     return (
       <PlanPicker
         plans={options.data.plans}
+        periodWeeks={options.data.periodWeeks}
         current={chosen?.planName ?? null}
         onCancel={chosen ? () => setPicking(false) : undefined}
         onChosen={() => setPicking(false)}
@@ -157,11 +160,13 @@ function Progress({ current }: { current: 1 | 2 }) {
 
 function PlanPicker({
   plans,
+  periodWeeks,
   current,
   onCancel,
   onChosen,
 }: {
   plans: Options["plans"];
+  periodWeeks: number | null;
   current: string | null;
   onCancel?: () => void;
   onChosen: () => void;
@@ -206,7 +211,7 @@ function PlanPicker({
                     {formatMoney(plan.amount.priceMinor, plan.amount.currency)}
                     <span className="text-muted-foreground text-sm font-normal">
                       {" "}
-                      a month
+                      {perPeriodLabel(periodWeeks)}
                     </span>
                   </p>
                 )}
@@ -289,6 +294,7 @@ function PayStep({
 }) {
   const { uploadsEnabled } = useEntity();
   const upfront = membership.upfront;
+  const weeks = membership.periodWeeks;
   const [months, setMonths] = useState(1);
   const quote = upfront
     ? upfrontTotal(upfront.monthlyMinor, upfront.rule, months)
@@ -393,16 +399,17 @@ function PayStep({
               setMonths(next);
               if (next > 1 && choice === CARD) setChoice(null);
             }}
+            weeks={weeks}
             savingMinor={quote?.savingMinor ?? 0}
             currency={upfront.currency}
             hint={
               hint && (
                 <>
-                  Pay {hint.fromMonths} months or more{" "}
+                  Pay {periodsLabel(hint.fromMonths, weeks)} or more{" "}
                   <span className="text-success font-medium">
                     {hint.percent !== null
                       ? `to save ${hint.percent}%`
-                      : `for ${formatMoney(hint.monthMinor ?? 0, upfront.currency)} a month`}
+                      : `for ${formatMoney(hint.monthMinor ?? 0, upfront.currency)} ${perPeriodLabel(weeks)}`}
                   </span>
                   .
                 </>
@@ -549,6 +556,7 @@ function claimed(pay: PayChoice) {
 function MonthsPicker({
   months,
   max,
+  weeks,
   onChange,
   savingMinor,
   currency,
@@ -556,6 +564,7 @@ function MonthsPicker({
 }: {
   months: number;
   max: number;
+  weeks: number | null;
   onChange: (months: number) => void;
   savingMinor: number;
   currency: string;
@@ -565,7 +574,7 @@ function MonthsPicker({
     <div className="border-border flex flex-col gap-2 border-t pt-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span id="months-label" className="text-sm font-medium">
-          Months to pay
+          {weeks ? "Periods to pay" : "Months to pay"}
         </span>
         <div
           role="group"
@@ -575,7 +584,7 @@ function MonthsPicker({
           <Button
             size="icon"
             variant="outline"
-            aria-label="One month less"
+            aria-label={weeks ? "One period less" : "One month less"}
             disabled={months <= 1}
             onClick={() => onChange(months - 1)}
           >
@@ -590,7 +599,7 @@ function MonthsPicker({
           <Button
             size="icon"
             variant="outline"
-            aria-label="One month more"
+            aria-label={weeks ? "One period more" : "One month more"}
             disabled={months >= max}
             onClick={() => onChange(months + 1)}
           >
