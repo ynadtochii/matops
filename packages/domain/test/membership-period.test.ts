@@ -14,7 +14,9 @@ import {
   periodOf,
   periodsFrom,
   periodStart,
+  periodStartFor,
   runningOn,
+  withAnchorChange,
 } from "../src/membership-period";
 
 const from = (startMonth: string): PeriodSchedule => ({
@@ -191,5 +193,115 @@ describe("paymentDateProblem", () => {
     expect(
       paymentDateProblem({ ...ok, takenAfterCurrent: ["2026-12-15"] }),
     ).toBe("paid_ahead");
+  });
+});
+
+describe("several payment date changes", () => {
+  const once: PeriodSchedule = {
+    startMonth: "2026-09-15",
+    endMonth: null,
+    periodAnchor: "2026-11-01",
+    periodAnchorFrom: "2026-10-15",
+  };
+  const twice = withAnchorChange(once, {
+    from: "2027-01-01",
+    anchor: "2027-01-20",
+  });
+  const schedule: PeriodSchedule = { ...once, ...twice };
+
+  it("keeps the earlier change when a later period changes", () => {
+    expect(twice).toEqual({
+      periodAnchor: "2027-01-20",
+      periodAnchorFrom: "2027-01-01",
+      earlierAnchors: [{ from: "2026-10-15", anchor: "2026-11-01" }],
+    });
+  });
+
+  it("keeps the old labels of every period", () => {
+    expect(periodsFrom("2026-09-15", schedule, 7)).toEqual([
+      "2026-09-15",
+      "2026-10-15",
+      "2026-11-01",
+      "2026-12-01",
+      "2027-01-01",
+      "2027-01-20",
+      "2027-02-20",
+    ]);
+    expect(periodOf("2026-09-20", schedule)).toBe("2026-09-15");
+    expect(periodOf("2026-10-20", schedule)).toBe("2026-10-15");
+    expect(periodOf("2026-11-20", schedule)).toBe("2026-11-01");
+    expect(periodOf("2027-01-10", schedule)).toBe("2027-01-01");
+    expect(periodOf("2027-02-25", schedule)).toBe("2027-02-20");
+    expect(periodLastDay("2026-11-01", schedule)).toBe("2026-11-30");
+    expect(periodLastDay("2027-01-01", schedule)).toBe("2027-01-19");
+    expect(paymentDay(schedule)).toBe("2027-01-20");
+  });
+
+  it("matches the one-anchor rules with no earlier changes", () => {
+    const empty = { ...once, earlierAnchors: [] };
+    for (const day of [
+      "2026-09-20",
+      "2026-10-31",
+      "2026-11-01",
+      "2027-03-05",
+    ]) {
+      expect(periodOf(day, empty)).toBe(periodOf(day, once));
+    }
+    expect(periodsFrom("2026-09-15", empty, 4)).toEqual(
+      periodsFrom("2026-09-15", once, 4),
+    );
+  });
+
+  it("replaces the latest change in the same period, as a correction", () => {
+    expect(
+      withAnchorChange(once, { from: "2026-10-15", anchor: "2026-11-05" }),
+    ).toEqual({
+      periodAnchor: "2026-11-05",
+      periodAnchorFrom: "2026-10-15",
+      earlierAnchors: [],
+    });
+    expect(
+      withAnchorChange(schedule, { from: "2027-01-01", anchor: "2027-01-25" })
+        ?.earlierAnchors,
+    ).toEqual([{ from: "2026-10-15", anchor: "2026-11-01" }]);
+  });
+
+  it("starts the first change on a schedule without one", () => {
+    expect(
+      withAnchorChange(from("2026-09-15"), {
+        from: "2026-11-15",
+        anchor: "2026-11-20",
+      }),
+    ).toEqual({
+      periodAnchor: "2026-11-20",
+      periodAnchorFrom: "2026-11-15",
+      earlierAnchors: [],
+    });
+  });
+
+  it("refuses a change inside an older period or out of order", () => {
+    expect(
+      withAnchorChange(once, { from: "2026-10-25", anchor: "2026-12-01" }),
+    ).toBeNull();
+    expect(
+      withAnchorChange(once, { from: "2026-12-01", anchor: "2026-12-01" }),
+    ).toBeNull();
+    expect(
+      withAnchorChange(from("2026-09-15"), {
+        from: "2026-09-01",
+        anchor: "2026-09-10",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("periodStartFor", () => {
+  it("keeps the day when rolling", () => {
+    expect(periodStartFor("2026-11-20", "rolling")).toBe("2026-11-20");
+  });
+
+  it("gives the 1st of the month in calendar months", () => {
+    expect(periodStartFor("2026-11-20", "monthly")).toBe("2026-11-01");
+    expect(periodStartFor("2026-11-01", "monthly")).toBe("2026-11-01");
   });
 });

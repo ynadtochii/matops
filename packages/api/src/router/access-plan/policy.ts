@@ -2,7 +2,7 @@ import type { TRPCRouterRecord } from "@trpc/server";
 
 import { and, eq, isNull } from "@matops/db";
 import { entity, membershipPolicy } from "@matops/db/schema";
-import { resolveAcademyTimeZone } from "@matops/domain";
+import { DEFAULT_PERIOD_MODE, resolveAcademyTimeZone } from "@matops/domain";
 import { MembershipPolicySchema } from "@matops/validators";
 
 import {
@@ -27,6 +27,7 @@ export const membershipPolicyProcedures = {
       .select({
         graceDays: membershipPolicy.graceDays,
         calendarTimeZone: membershipPolicy.calendarTimeZone,
+        periodMode: membershipPolicy.periodMode,
       })
       .from(membershipPolicy);
     const [home] = await ctx.db
@@ -39,6 +40,7 @@ export const membershipPolicyProcedures = {
     return {
       graceDays: row?.graceDays ?? DEFAULT_MEMBERSHIP_GRACE_DAYS,
       calendarTimeZone: row?.calendarTimeZone ?? null,
+      periodMode: row?.periodMode ?? DEFAULT_PERIOD_MODE,
       suggested,
       effective: row?.calendarTimeZone ?? suggested,
     };
@@ -57,6 +59,7 @@ export const membershipPolicyProcedures = {
       const next = {
         graceDays: input.graceDays,
         calendarTimeZone: input.calendarTimeZone ?? null,
+        ...(input.periodMode && { periodMode: input.periodMode }),
       };
       await ctx.db
         .insert(membershipPolicy)

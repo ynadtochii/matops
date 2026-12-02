@@ -2,10 +2,16 @@ import type { TRPCRouterRecord } from "@trpc/server";
 import { TRPCError } from "@trpc/server";
 
 import type { TenantTx } from "@matops/db";
+import type {
+  AssignmentStatus,
+  PeriodMode,
+  RecordStartProblem,
+} from "@matops/domain";
 import type { StorageClient } from "@matops/storage";
 import {
   and,
   asc,
+  desc,
   eq,
   getStoredFile,
   gte,
@@ -22,9 +28,11 @@ import {
   accessPlanPrice,
   membershipAccessHold,
   membershipMonth,
+  membershipMonthAudit,
   membershipPurchase,
   paymentMethod,
   person,
+  user,
 } from "@matops/db/schema";
 import {
   canMoveClaimStart,
@@ -55,15 +63,19 @@ import {
   paymentReference,
   periodLabel,
   periodLastDay,
+  periodOf,
   periodsFrom,
   periodsOverlap,
   periodStart,
   priceForMonth,
   RECEIPT_READ_SECONDS,
+  RECORD_BACKDATE_MONTHS,
+  recordStart,
   rowForMonth,
   runningOn,
   upcomingDueDates,
   upfrontStart,
+  withAnchorChange,
 } from "@matops/domain";
 import {
   ClaimMembershipMonthSchema,
@@ -83,6 +95,7 @@ import {
   enabledPaymentMethods,
   membershipCalendar,
   membershipStanding,
+  paidOnOf,
 } from "../../membership-status";
 import {
   appendMonthAudit,
@@ -114,6 +127,152 @@ import { coverageOf, currentMonthOf, pendingChanges } from "./shared";
 
 const MEMBERSHIP_NOT_ACTIVE =
   "That membership is not active, so there is nothing to pay for.";
+
+async function moveStartTo(
+  db: TenantTx,
+  locked: Awaited<ReturnType<typeof lockAssignmentsOf>>,
+  assignment: { id: string; planId: string; endMonth: string | null },
+  startMonth: string,
+  startsOn = startMonth,
+) {
+  const clash = locked.some(
+    (a) =>
+      a.id !== assignment.id &&
+      a.planId === assignment.planId &&
+      a.status !== "cancelled" &&
+      periodsOverlap(a, {
+        startMonth,
+        endMonth: assignment.endMonth,
+      }),
+  );
+  if (clash) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "They already hold this plan on that day. Pick a later start day.",
+    });
+  }
+  await db
+    .update(accessAssignment)
+    .set({ startMonth, startsOn })
+    .where(eq(accessAssignment.id, assignment.id));
+}
+
+/**
+ * Where months recorded with a paid-on day start (ADR 166). Moves the payment
+ * day or the start first when the paid-on day asks for it.
+ */
+async function placeRecordedMonths(
+  ctx: {
+    db: TenantTx;
+    organizationId: string;
+    session: { user: { id: string } };
+  },
+  assignment: { id: string; personId: string },
+  paidOn: string,
+  input: { today: string; mode: PeriodMode; note: string | undefined },
+): Promise<string> {
+  const locked = await lockAssignmentsOf(
+    ctx.db,
+    assignment.personId,
+    ctx.organizationId,
+  );
+  const source = locked.find((a) => a.id === assignment.id);
+  if (!source) {
+    throw new TRPCError({ code: "NOT_FOUND", message: ASSIGNMENT_NOT_FOUND });
+  }
+  const rows = await ctx.db
+    .select({ month: membershipMonth.month, status: membershipMonth.status })
+    .from(membershipMonth)
+    .where(eq(membershipMonth.assignmentId, source.id));
+  const taken = rows.filter((row) => row.status !== "unpaid");
+  const [hold] = await ctx.db
+    .select({ id: membershipAccessHold.id })
+    .from(membershipAccessHold)
+    .where(
+      and(
+        eq(membershipAccessHold.assignmentId, assignment.id),
+        isNull(membershipAccessHold.resolvedAt),
+      ),
+    )
+    .limit(1);
+  const start = recordStart({
+    paidOn,
+    today: input.today,
+    mode: input.mode,
+    schedule: source,
+    status: source.status as AssignmentStatus,
+    taken: new Set(taken.map((row) => row.month)),
+    anyConfirmed: taken.some((row) => row.status === "confirmed"),
+    declined: hold !== undefined,
+  });
+  if (start.problem !== null) {
+    throw new TRPCError({
+      code:
+        start.problem === "after_today" || start.problem === "too_early"
+          ? "BAD_REQUEST"
+          : "CONFLICT",
+      message: RECORD_START_PROBLEM[start.problem],
+    });
+  }
+  if (start.move === "none") return start.first;
+
+  const from = start.move === "anchor" ? periodOf(paidOn, source) : start.first;
+  if (start.move === "anchor") {
+    const anchors = withAnchorChange(source, { from, anchor: paidOn });
+    if (!anchors) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: RECORD_START_PROBLEM.before_change,
+      });
+    }
+    await ctx.db
+      .update(accessAssignment)
+      .set(anchors)
+      .where(eq(accessAssignment.id, assignment.id));
+  } else {
+    await moveStartTo(ctx.db, locked, source, start.first, paidOn);
+  }
+  // Unpaid rows from here on only carry a moved due date, and their keys
+  // belong to the old schedule.
+  await ctx.db
+    .delete(membershipMonth)
+    .where(
+      and(
+        eq(membershipMonth.assignmentId, assignment.id),
+        gte(membershipMonth.month, from),
+        eq(membershipMonth.status, "unpaid"),
+      ),
+    );
+  const note = input.note?.trim();
+  await ctx.db.insert(membershipMonthAudit).values({
+    organizationId: ctx.organizationId,
+    assignmentId: assignment.id,
+    month: from,
+    event: "payment_date_changed",
+    beforeStatus: null,
+    afterStatus: "unpaid",
+    reason: note ? `Paid on ${paidOn}: ${note}` : `Paid on ${paidOn}`,
+    actorId: ctx.session.user.id,
+  });
+  return start.first;
+}
+
+const RECORD_START_PROBLEM: Record<RecordStartProblem, string> = {
+  after_today: "Pick today or an earlier day.",
+  too_early: `Pick a day in the last ${RECORD_BACKDATE_MONTHS} months.`,
+  inactive: MEMBERSHIP_NOT_ACTIVE,
+  ended:
+    "This membership already has an end date. Record the months on the membership that follows it.",
+  before_change:
+    "That day is before the last payment date change. Pick a later day.",
+  confirmed_before:
+    "That day is before the membership starts, and a payment on it is already confirmed. Pick a later day.",
+  paid_ahead:
+    "A later period is already paid or waiting for a check. Discard that purchase first, or pick a later day.",
+  payment_declined:
+    "A payment on this membership was declined. Resolve it first.",
+};
 
 async function requireProof(
   ctx: {
@@ -427,6 +586,7 @@ export const monthPaymentProcedures = {
         endMonth: accessAssignment.endMonth,
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
+        earlierAnchors: accessAssignment.earlierAnchors,
         createdAt: accessAssignment.createdAt,
       })
       .from(accessAssignment)
@@ -458,6 +618,8 @@ export const monthPaymentProcedures = {
             month: membershipMonth.month,
             status: membershipMonth.status,
             deadline: membershipMonth.deadline,
+            cashPaidOn: membershipMonth.cashPaidOn,
+            reviewedAt: membershipMonth.reviewedAt,
           })
           .from(membershipMonth)
           .where(
@@ -496,6 +658,26 @@ export const monthPaymentProcedures = {
         today,
       ),
     );
+    const dueChanges = held.length
+      ? await ctx.db
+          .select({
+            assignmentId: membershipMonthAudit.assignmentId,
+            month: membershipMonthAudit.month,
+            actorName: user.name,
+          })
+          .from(membershipMonthAudit)
+          .leftJoin(user, eq(user.id, membershipMonthAudit.actorId))
+          .where(
+            and(
+              inArray(
+                membershipMonthAudit.assignmentId,
+                held.map((a) => a.id),
+              ),
+              eq(membershipMonthAudit.event, "due_date_changed"),
+            ),
+          )
+          .orderBy(desc(membershipMonthAudit.createdAt))
+      : [];
     const rows = held.map((a) => {
       const month = a.month;
       const record = months.find(
@@ -522,6 +704,9 @@ export const monthPaymentProcedures = {
         policy: calendar,
       });
       const deadline = record?.deadline ?? computedDeadline;
+      const deadlineMoved =
+        record?.deadline != null &&
+        record.deadline.getTime() !== computedDeadline.getTime();
       return {
         assignmentId: a.id,
         userId: a.userId,
@@ -535,15 +720,23 @@ export const monthPaymentProcedures = {
         month,
         periodLabel: periodLabel(month, a),
         paid: record?.status === "confirmed",
+        paidOn:
+          record?.status === "confirmed"
+            ? paidOnOf(record, calendar.timeZone)
+            : null,
+        validUntil: until ? periodLastDay(until, a) : null,
         paidUntilLabel:
           until && until !== month ? formatDay(periodLastDay(until, a)) : null,
         // What THIS period cost, which a later price change must not rewrite.
         amount,
         paymentRequired,
         deadline,
-        deadlineMoved:
-          record?.deadline != null &&
-          record.deadline.getTime() !== computedDeadline.getTime(),
+        deadlineMoved,
+        deadlineChangedBy: deadlineMoved
+          ? (dueChanges.find(
+              (c) => c.assignmentId === a.id && c.month === month,
+            )?.actorName ?? null)
+          : null,
         deadlineLabel: formatDeadline(deadline, calendar.timeZone),
         deadlineOn: localDateISO(deadline, calendar.timeZone),
         dueDates: upcomingDueDates({
@@ -598,6 +791,7 @@ export const monthPaymentProcedures = {
           endMonth: accessAssignment.endMonth,
           periodAnchor: accessAssignment.periodAnchor,
           periodAnchorFrom: accessAssignment.periodAnchorFrom,
+          earlierAnchors: accessAssignment.earlierAnchors,
           assigningEntityId: accessAssignment.assigningEntityId,
           accountUserId: person.accountUserId,
           userId: accessAssignment.personId,
@@ -786,6 +980,7 @@ export const monthPaymentProcedures = {
         endMonth: accessAssignment.endMonth,
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
+        earlierAnchors: accessAssignment.earlierAnchors,
         name: person.name,
         email: person.email,
         planName: accessPlan.name,
@@ -817,7 +1012,7 @@ export const monthPaymentProcedures = {
       )
       .where(eq(membershipMonth.status, "reported"))
       .orderBy(asc(membershipMonth.reportedAt), asc(membershipMonth.month));
-    const { timeZone } = await membershipCalendar(ctx.db);
+    const { timeZone, periodMode } = await membershipCalendar(ctx.db);
     const assignmentIds = [...new Set(rows.map((r) => r.assignmentId))];
     const confirmed = assignmentIds.length
       ? await ctx.db
@@ -856,6 +1051,7 @@ export const monthPaymentProcedures = {
         endMonth,
         periodAnchor,
         periodAnchorFrom,
+        earlierAnchors,
         version,
         priceMinor,
         currency,
@@ -869,14 +1065,22 @@ export const monthPaymentProcedures = {
         if (r.purchaseId && seen.has(r.purchaseId)) return [];
         if (r.purchaseId) seen.add(r.purchaseId);
         const months = purchaseMonths ?? 1;
-        const period = { startMonth, endMonth, periodAnchor, periodAnchorFrom };
+        const period = {
+          startMonth,
+          endMonth,
+          periodAnchor,
+          periodAnchorFrom,
+          earlierAnchors,
+        };
         const last = periodsFrom(r.month, period, months).at(-1) ?? r.month;
         const reportedOn = localDateISO(r.reportedAt ?? new Date(), timeZone);
-        const startEditable = canMoveClaimStart({
-          claimFirstMonth: r.month,
-          schedule: period,
-          anyConfirmed: anyConfirmed.has(r.assignmentId),
-        });
+        const startEditable =
+          periodMode === "rolling" &&
+          canMoveClaimStart({
+            claimFirstMonth: r.month,
+            schedule: period,
+            anyConfirmed: anyConfirmed.has(r.assignmentId),
+          });
         const monthly = priceForMonth(
           planPrices.filter((p) => p.planId === planId),
           r.month,
@@ -980,13 +1184,28 @@ export const monthPaymentProcedures = {
         });
       }
       const calendar = await membershipCalendar(ctx.db);
-      const month = requireCurrentPeriod(assignment, calendar.timeZone);
-      const quote = await quotePurchase(
-        ctx.db,
-        assignment,
-        input.months,
-        month,
-      );
+      const now = new Date();
+      const today = localDateISO(now, calendar.timeZone);
+      if (
+        input.paidOn !== undefined &&
+        input.paidOn !== today &&
+        !isOwner(ctx.orgMembership)
+      ) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the owner can record a payment on another day.",
+        });
+      }
+      const first =
+        input.paidOn === undefined
+          ? requireCurrentPeriod(assignment, calendar.timeZone, now)
+          : await placeRecordedMonths(ctx, assignment, input.paidOn, {
+              today,
+              mode: calendar.periodMode,
+              note: input.note,
+            });
+      const placed = await loadAssignment(ctx.db, assignment.id);
+      const quote = await quotePurchase(ctx.db, placed, input.months, first);
       if (
         input.totalMinor !== undefined &&
         input.totalMinor !== quote.totalMinor &&
@@ -1011,7 +1230,7 @@ export const monthPaymentProcedures = {
       }
       const written = await writePurchase(ctx.db, {
         organizationId: ctx.organizationId,
-        assignment,
+        assignment: placed,
         quote,
         totalMinor: input.totalMinor ?? quote.totalMinor,
         status: "confirmed",
@@ -1019,14 +1238,14 @@ export const monthPaymentProcedures = {
           paymentMethodId: input.methodId ?? null,
           cashPaidTo: null,
           cashPaidToName: null,
-          cashPaidOn: null,
+          cashPaidOn: input.paidOn ?? today,
           paymentNote: input.note?.trim() ? input.note.trim() : null,
           proofFileId: null,
         },
         actorId: ctx.session.user.id,
         event: "confirmed",
         timeZone: calendar.timeZone,
-        now: new Date(),
+        now,
       });
       if (written.promote) ctx.afterCommit(written.promote);
       return {
@@ -1222,11 +1441,14 @@ export const monthPaymentProcedures = {
           ),
         )
         .limit(1);
-      const startEditable = canMoveClaimStart({
-        claimFirstMonth,
-        schedule: loaded,
-        anyConfirmed: confirmedRow !== undefined,
-      });
+      const rolling = calendar.periodMode === "rolling";
+      const startEditable =
+        rolling &&
+        canMoveClaimStart({
+          claimFirstMonth,
+          schedule: loaded,
+          anyConfirmed: confirmedRow !== undefined,
+        });
       const defaultStart = startEditable
         ? claimStartDay({ cashPaidOn: held.cashPaidOn, reportedOn })
         : loaded.startMonth;
@@ -1237,8 +1459,9 @@ export const monthPaymentProcedures = {
       ) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message:
-            "The start day only changes with a first payment. Use Payment date on their Membership tab.",
+          message: rolling
+            ? "The start day only changes with a first payment. Use Payment date on their Membership tab."
+            : "This academy charges on the 1st of each month, so the start day stays. Confirm the months instead.",
         });
       }
       const startsOn = input.startsOn ?? defaultStart;
@@ -1342,29 +1565,7 @@ export const monthPaymentProcedures = {
           .set({ discardedAt: now, discardedBy: ctx.session.user.id })
           .where(eq(membershipPurchase.id, held.purchaseId));
       }
-      if (moveStart) {
-        const clash = locked.some(
-          (a) =>
-            a.id !== loaded.id &&
-            a.planId === loaded.planId &&
-            a.status !== "cancelled" &&
-            periodsOverlap(a, {
-              startMonth: startsOn,
-              endMonth: loaded.endMonth,
-            }),
-        );
-        if (clash) {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message:
-              "They already hold this plan on that day. Pick a later start day.",
-          });
-        }
-        await ctx.db
-          .update(accessAssignment)
-          .set({ startMonth: startsOn, startsOn })
-          .where(eq(accessAssignment.id, loaded.id));
-      }
+      if (moveStart) await moveStartTo(ctx.db, locked, loaded, startsOn);
       const assignment = await loadAssignment(ctx.db, loaded.id);
       const firstMonth = moveStart ? startsOn : claimFirstMonth;
       const quote = await quotePurchase(ctx.db, assignment, months, firstMonth);
@@ -1635,6 +1836,7 @@ export const monthPaymentProcedures = {
       return {
         paidUntil: until,
         paidUntilLabel: until ? formatDay(periodLastDay(until, m)) : null,
+        validUntil: until ? periodLastDay(until, m) : null,
         upfront: amount
           ? {
               firstMonth,

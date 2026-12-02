@@ -1,11 +1,18 @@
+import type { AssignmentStatus } from "./access-plan";
 import type { MonthKey } from "./membership-month";
-import type { PeriodSchedule } from "./membership-period";
-import { nextPeriod } from "./membership-period";
+import type { PeriodMode, PeriodSchedule } from "./membership-period";
+import {
+  nextPeriod,
+  periodOf,
+  periodStart,
+  periodStartFor,
+} from "./membership-period";
 import { formatMoney } from "./payments";
 
 export const MAX_UPFRONT_MONTHS = 12;
 export const MIN_DISCOUNT_FROM_MONTHS = 2;
 export const MAX_DISCOUNT_PERCENT = 90;
+export const RECORD_BACKDATE_MONTHS = 3;
 
 export interface UpfrontRule {
   fromMonths: number;
@@ -127,4 +134,81 @@ export function upfrontRuleLabel(rule: UpfrontRule, currency: string): string {
       ? `${rule.percent}% off`
       : `${formatMoney(rule.monthMinor ?? 0, currency)} a month`;
   return `From ${rule.fromMonths} months: ${off}`;
+}
+
+export type PaidOnProblem = "after_today" | "too_early";
+
+export function paidOnProblem(
+  paidOn: string,
+  today: string,
+): PaidOnProblem | null {
+  if (paidOn > today) return "after_today";
+  if (paidOn < periodStart(today, -RECORD_BACKDATE_MONTHS)) return "too_early";
+  return null;
+}
+
+export type RecordStartProblem =
+  | PaidOnProblem
+  | "inactive"
+  | "ended"
+  | "before_change"
+  | "confirmed_before"
+  | "paid_ahead"
+  | "payment_declined";
+
+export type RecordStart =
+  | { problem: RecordStartProblem }
+  | { problem: null; first: MonthKey; move: "none" | "anchor" | "start" };
+
+/**
+ * Where months recorded with a paid-on day start (ADR 166). `taken` holds every
+ * period key of the membership that is paid or claimed. "anchor" moves the
+ * payment day to `first`; "start" moves the membership's start to `first`.
+ * Calendar months (ADR 167) never move the payment day.
+ */
+export function recordStart(input: {
+  paidOn: string;
+  today: string;
+  mode: PeriodMode;
+  schedule: PeriodSchedule;
+  status: AssignmentStatus;
+  taken: ReadonlySet<MonthKey>;
+  anyConfirmed: boolean;
+  declined: boolean;
+}): RecordStart {
+  const { paidOn, schedule, taken } = input;
+  const dateProblem = paidOnProblem(paidOn, input.today);
+  if (dateProblem) return { problem: dateProblem };
+  if (input.status !== "active") return { problem: "inactive" };
+  if (schedule.endMonth !== null) return { problem: "ended" };
+  if (
+    schedule.periodAnchorFrom !== null &&
+    paidOn < schedule.periodAnchorFrom
+  ) {
+    return { problem: "before_change" };
+  }
+  if (paidOn < schedule.startMonth) {
+    if (input.anyConfirmed) return { problem: "confirmed_before" };
+    if (input.declined) return { problem: "payment_declined" };
+    if (taken.size > 0) return { problem: "paid_ahead" };
+    return {
+      problem: null,
+      first: periodStartFor(paidOn, input.mode),
+      move: "start",
+    };
+  }
+  const period = periodOf(paidOn, schedule);
+  if (taken.has(period)) {
+    return {
+      problem: null,
+      first: upfrontStart(period, taken, schedule),
+      move: "none",
+    };
+  }
+  if (paidOn === period || input.mode === "monthly") {
+    return { problem: null, first: period, move: "none" };
+  }
+  if (input.declined) return { problem: "payment_declined" };
+  if ([...taken].some((key) => key > period)) return { problem: "paid_ahead" };
+  return { problem: null, first: paidOn, move: "anchor" };
 }

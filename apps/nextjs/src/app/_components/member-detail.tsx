@@ -8,6 +8,7 @@ import {
   compareRank,
   DAY_LABELS,
   disciplineLabel,
+  formatDay,
   formatMoney,
   formatRank,
   isStaffRole,
@@ -32,7 +33,7 @@ import { dateFmt } from "~/lib/format";
 import { useTRPC } from "~/trpc/react";
 import { Avatar } from "./avatar";
 import { useEntity, useOrganization } from "./entity";
-import { DueDateDialog, PaymentDateDialog } from "./payment-dates";
+import { DateChanges, DueDateDialog, PaymentDateDialog } from "./payment-dates";
 import { DriftBadge, LIST, RESOLVE, TAP } from "./primitives";
 import { PurchaseList, RecordMonthsDialog } from "./record-months";
 import { SkeletonLines, SkeletonRows } from "./skeletons";
@@ -341,8 +342,8 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     : h.entityIds.map(nameOf).join(" · ")}
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  From {h.startMonth}
-                  {h.endMonth ? ` to ${h.endMonth}` : ""}
+                  From {formatDay(h.startMonth)}
+                  {h.endMonth ? ` to ${formatDay(h.endMonth)}` : ""}
                   {h.assigningEntityId
                     ? ` · added at ${nameOf(h.assigningEntityId)}`
                     : ""}
@@ -354,9 +355,12 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                       ? ` · ${formatMoney(h.amount.priceMinor, h.amount.currency)}`
                       : ""}{" "}
                     · {h.paid ? "paid" : "not paid yet"}
-                    {h.paidUntilLabel
-                      ? ` · paid through ${h.paidUntilLabel}`
-                      : ""}
+                  </span>
+                )}
+                {h.status === "active" && h.paid && h.validUntil && (
+                  <span className="text-muted-foreground text-xs">
+                    {h.paidOn ? `Paid on ${formatDay(h.paidOn)} · ` : ""}
+                    Valid until {formatDay(h.validUntil)}
                   </span>
                 )}
                 {h.status === "active" && h.nextPaymentLabel && (
@@ -376,6 +380,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     </span>
                   )}
                 <PurchaseList held={h} />
+                <DateChanges assignmentId={h.id} />
               </div>
               <div className="flex flex-wrap items-start justify-end gap-2">
                 {h.status === "active" && h.month && (
@@ -408,6 +413,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                   </Button>
                 )}
                 {isGymOwner &&
+                  h.periodMode === "rolling" &&
                   h.status === "active" &&
                   h.month &&
                   !h.endMonth && (

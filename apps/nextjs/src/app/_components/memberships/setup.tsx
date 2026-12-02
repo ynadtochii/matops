@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 
 import type { RouterOutputs } from "@matops/api";
-import type { PaymentMethodKind } from "@matops/domain";
+import type { PaymentMethodKind, PeriodMode } from "@matops/domain";
 import {
   isOwner,
   MAX_PAYMENT_METHODS,
@@ -97,6 +97,7 @@ export function SetupTab() {
       <PaymentMethodSettings />
       <CardPaymentHookSection />
       <GraceDaysSection />
+      <PeriodModeSection />
     </div>
   );
 }
@@ -238,6 +239,7 @@ function GraceDaysSection() {
         <GraceDaysForm
           key={policy.data.graceDays}
           graceDays={policy.data.graceDays}
+          periodMode={policy.data.periodMode}
           timeZone={policy.data.effective}
           onSave={() =>
             queryClient.invalidateQueries(trpc.accessPlan.pathFilter())
@@ -251,11 +253,13 @@ function GraceDaysSection() {
 
 function GraceDaysForm({
   graceDays,
+  periodMode,
   calendarTimeZone,
   timeZone,
   onSave,
 }: {
   graceDays: number;
+  periodMode: PeriodMode;
   calendarTimeZone: string | null;
   timeZone: string;
   onSave: () => Promise<void>;
@@ -281,6 +285,7 @@ function GraceDaysForm({
         const parsed = MembershipPolicySchema.safeParse({
           graceDays: Number(value),
           calendarTimeZone,
+          periodMode,
         });
         if (!parsed.success || value.trim() === "") {
           setError("Give a whole number of days from 0 to 28.");
@@ -312,10 +317,102 @@ function GraceDaysForm({
         Save
       </Button>
       <p className="text-muted-foreground w-full text-sm">
-        Months start on the 1st, in {timeZone} time.
+        {periodMode === "monthly"
+          ? `Months start on the 1st, in ${timeZone} time.`
+          : `Days count in ${timeZone} time.`}
       </p>
       {error && <FieldError className="w-full">{error}</FieldError>}
     </form>
+  );
+}
+
+const PERIOD_MODE_BLURB =
+  "Switching changes new memberships and new payments. Existing memberships keep their dates.";
+
+const PERIOD_MODE_TEXT: Record<
+  PeriodMode,
+  { title: string; help: string; other: PeriodMode; switchLabel: string }
+> = {
+  rolling: {
+    title: "Rolling",
+    help: "A month runs from the day the student pays.",
+    other: "monthly",
+    switchLabel: "Use calendar months",
+  },
+  monthly: {
+    title: "Calendar months",
+    help: "Everyone pays on the 1st of the month.",
+    other: "rolling",
+    switchLabel: "Use rolling months",
+  },
+};
+
+function PeriodModeSection() {
+  const trpc = useTRPC();
+  const policy = useQuery(trpc.accessPlan.policy.queryOptions());
+
+  return (
+    <SettingsSection
+      index={4}
+      title="Membership periods"
+      blurb={PERIOD_MODE_BLURB}
+    >
+      {policy.isPending ? (
+        <SkeletonRows rows={1} inList />
+      ) : policy.isError ? (
+        <ErrorState
+          label="your membership periods"
+          onRetry={() => void policy.refetch()}
+        />
+      ) : (
+        <PeriodModeRow policy={policy.data} />
+      )}
+    </SettingsSection>
+  );
+}
+
+function PeriodModeRow({
+  policy,
+}: {
+  policy: RouterOutputs["accessPlan"]["policy"];
+}) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const save = useMutation(
+    trpc.accessPlan.setPolicy.mutationOptions({
+      onSuccess: async () => {
+        await queryClient.invalidateQueries(trpc.accessPlan.pathFilter());
+        toast.success("Saved");
+      },
+      onError: (e) => toast.error(e.message || "Couldn't save that."),
+    }),
+  );
+  const current = PERIOD_MODE_TEXT[policy.periodMode];
+  const next = PERIOD_MODE_TEXT[current.other];
+
+  return (
+    <div className={LIST}>
+      <SettingsRow title={current.title} description={current.help}>
+        <ConfirmDialog
+          title={`${current.switchLabel}?`}
+          description={`${next.help} ${PERIOD_MODE_BLURB}`}
+          confirmLabel={current.switchLabel}
+          variant="primary"
+          onConfirm={async () => {
+            await save.mutateAsync({
+              graceDays: policy.graceDays,
+              calendarTimeZone: policy.calendarTimeZone,
+              periodMode: current.other,
+            });
+          }}
+          trigger={
+            <Button size="sm" variant="outline" busy={save.isPending}>
+              {current.switchLabel}
+            </Button>
+          }
+        />
+      </SettingsRow>
+    </div>
   );
 }
 

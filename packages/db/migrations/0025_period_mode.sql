@@ -1,0 +1,2 @@
+ALTER TABLE "membership_policy" ADD COLUMN "period_mode" text DEFAULT 'rolling' NOT NULL;--> statement-breakpoint
+ALTER TABLE "membership_policy" ADD CONSTRAINT "membership_policy_period_mode" CHECK (period_mode IN ('rolling', 'monthly'));

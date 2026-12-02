@@ -4,7 +4,9 @@ import type { PeriodSchedule } from "../src/membership-period";
 import type { UpfrontRule } from "../src/upfront";
 import {
   discountProblem,
+  paidOnProblem,
   paidUntil,
+  recordStart,
   splitTotal,
   upfrontHint,
   upfrontRuleLabel,
@@ -177,5 +179,151 @@ describe("upfrontRuleLabel", () => {
     expect(upfrontRuleLabel(fixed, "EUR")).toMatch(
       /^From 6 months: .*52.* a month$/,
     );
+  });
+});
+
+describe("recordStart", () => {
+  const ok = {
+    paidOn: "2026-11-20",
+    today: "2026-11-30",
+    mode: "rolling" as const,
+    schedule: { ...CALENDAR, startMonth: "2026-09-01" },
+    status: "active" as const,
+    taken: new Set(["2026-09-01", "2026-10-01"]),
+    anyConfirmed: true,
+    declined: false,
+  };
+
+  it("moves the payment day to a paid-on day inside a free period", () => {
+    expect(recordStart(ok)).toEqual({
+      problem: null,
+      first: "2026-11-20",
+      move: "anchor",
+    });
+  });
+
+  it("starts on a free period when paid on its first day", () => {
+    expect(recordStart({ ...ok, paidOn: "2026-11-01" })).toEqual({
+      problem: null,
+      first: "2026-11-01",
+      move: "none",
+    });
+  });
+
+  it("starts after the paid coverage when paid inside a paid period", () => {
+    expect(recordStart({ ...ok, taken: new Set(["2026-11-01"]) })).toEqual({
+      problem: null,
+      first: "2026-12-01",
+      move: "none",
+    });
+    expect(
+      recordStart({ ...ok, taken: new Set(["2026-11-01", "2026-12-01"]) }),
+    ).toEqual({ problem: null, first: "2027-01-01", move: "none" });
+  });
+
+  it("moves the start when paid before it and nothing is confirmed", () => {
+    const fresh = {
+      ...ok,
+      paidOn: "2026-11-10",
+      schedule: { ...CALENDAR, startMonth: "2026-11-15" },
+      taken: new Set<string>(),
+      anyConfirmed: false,
+    };
+    expect(recordStart(fresh)).toEqual({
+      problem: null,
+      first: "2026-11-10",
+      move: "start",
+    });
+    expect(recordStart({ ...fresh, anyConfirmed: true })).toEqual({
+      problem: "confirmed_before",
+    });
+    expect(recordStart({ ...fresh, taken: new Set(["2026-11-15"]) })).toEqual({
+      problem: "paid_ahead",
+    });
+    expect(recordStart({ ...fresh, declined: true })).toEqual({
+      problem: "payment_declined",
+    });
+  });
+
+  it("refuses a bad day, an inactive or ending membership, and a taken later period", () => {
+    expect(recordStart({ ...ok, paidOn: "2026-12-01" }).problem).toBe(
+      "after_today",
+    );
+    expect(recordStart({ ...ok, paidOn: "2026-08-29" }).problem).toBe(
+      "too_early",
+    );
+    expect(recordStart({ ...ok, status: "suspended" }).problem).toBe(
+      "inactive",
+    );
+    expect(
+      recordStart({
+        ...ok,
+        schedule: { ...ok.schedule, endMonth: "2027-01-01" },
+      }).problem,
+    ).toBe("ended");
+    expect(
+      recordStart({
+        ...ok,
+        schedule: {
+          ...ok.schedule,
+          periodAnchor: "2026-11-25",
+          periodAnchorFrom: "2026-11-21",
+        },
+      }).problem,
+    ).toBe("before_change");
+    expect(recordStart({ ...ok, taken: new Set(["2026-12-01"]) }).problem).toBe(
+      "paid_ahead",
+    );
+    expect(recordStart({ ...ok, declined: true }).problem).toBe(
+      "payment_declined",
+    );
+  });
+});
+
+describe("recordStart in calendar months", () => {
+  const monthly = {
+    paidOn: "2026-11-20",
+    today: "2026-11-30",
+    mode: "monthly" as const,
+    schedule: { ...CALENDAR, startMonth: "2026-09-01" },
+    status: "active" as const,
+    taken: new Set(["2026-09-01", "2026-10-01"]),
+    anyConfirmed: true,
+    declined: false,
+  };
+
+  it("starts on the free period that holds the paid-on day", () => {
+    expect(recordStart(monthly)).toEqual({
+      problem: null,
+      first: "2026-11-01",
+      move: "none",
+    });
+  });
+
+  it("starts after the paid coverage when paid inside a paid period", () => {
+    expect(recordStart({ ...monthly, taken: new Set(["2026-11-01"]) })).toEqual(
+      { problem: null, first: "2026-12-01", move: "none" },
+    );
+  });
+
+  it("moves the start to the 1st of the paid-on month", () => {
+    expect(
+      recordStart({
+        ...monthly,
+        paidOn: "2026-10-20",
+        schedule: { ...CALENDAR, startMonth: "2026-11-01" },
+        taken: new Set<string>(),
+        anyConfirmed: false,
+      }),
+    ).toEqual({ problem: null, first: "2026-10-01", move: "start" });
+  });
+});
+
+describe("paidOnProblem", () => {
+  it("takes today and up to three months back", () => {
+    expect(paidOnProblem("2026-11-30", "2026-11-30")).toBeNull();
+    expect(paidOnProblem("2026-08-30", "2026-11-30")).toBeNull();
+    expect(paidOnProblem("2026-08-29", "2026-11-30")).toBe("too_early");
+    expect(paidOnProblem("2026-12-01", "2026-11-30")).toBe("after_today");
   });
 });

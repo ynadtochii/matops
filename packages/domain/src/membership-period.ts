@@ -3,13 +3,29 @@ import { appliesInMonth } from "./access-plan";
 
 export type PeriodKey = string;
 
+export const PERIOD_MODES = ["rolling", "monthly"] as const;
+export type PeriodMode = (typeof PERIOD_MODES)[number];
+export const DEFAULT_PERIOD_MODE: PeriodMode = "rolling";
+
+export function periodStartFor(day: string, mode: PeriodMode): PeriodKey {
+  return mode === "monthly" ? `${day.slice(0, 7)}-01` : day;
+}
+
+export interface AnchorChange {
+  from: string;
+  anchor: string;
+}
+
 // After a payment date change, the period that began on `periodAnchorFrom`
 // ends on `periodAnchor`, and later periods count from `periodAnchor`.
+// `earlierAnchors` keeps the changes before the latest one, oldest first, so
+// older periods keep their dates (ADR 166).
 export interface PeriodSchedule {
   startMonth: string;
   endMonth: string | null;
   periodAnchor: string | null;
   periodAnchorFrom: string | null;
+  earlierAnchors?: readonly AnchorChange[];
 }
 
 function parts(date: string): [number, number, number] {
@@ -47,24 +63,62 @@ function anchorIndex(date: string, anchor: string): number {
   return periodStart(anchor, guess) <= date ? guess : guess - 1;
 }
 
-export function periodOf(date: string, s: PeriodSchedule): PeriodKey {
-  if (s.periodAnchor !== null && date >= s.periodAnchor) {
-    return periodStart(s.periodAnchor, anchorIndex(date, s.periodAnchor));
+function latestFirst(s: PeriodSchedule): AnchorChange[] {
+  const changes = [...(s.earlierAnchors ?? [])];
+  if (s.periodAnchor !== null && s.periodAnchorFrom !== null) {
+    changes.push({ from: s.periodAnchorFrom, anchor: s.periodAnchor });
   }
-  if (s.periodAnchorFrom !== null && date >= s.periodAnchorFrom) {
-    return s.periodAnchorFrom;
+  return changes.reverse();
+}
+
+export function periodOf(date: string, s: PeriodSchedule): PeriodKey {
+  for (const change of latestFirst(s)) {
+    if (date >= change.anchor) {
+      return periodStart(change.anchor, anchorIndex(date, change.anchor));
+    }
+    if (date >= change.from) return change.from;
   }
   return periodStart(s.startMonth, anchorIndex(date, s.startMonth));
 }
 
 export function nextPeriod(start: PeriodKey, s: PeriodSchedule): PeriodKey {
-  if (s.periodAnchor !== null && start >= s.periodAnchor) {
-    return periodStart(s.periodAnchor, anchorIndex(start, s.periodAnchor) + 1);
-  }
-  if (s.periodAnchor !== null && s.periodAnchorFrom !== null) {
-    if (start >= s.periodAnchorFrom) return s.periodAnchor;
+  for (const change of latestFirst(s)) {
+    if (start >= change.anchor) {
+      return periodStart(change.anchor, anchorIndex(start, change.anchor) + 1);
+    }
+    if (start >= change.from) return change.anchor;
   }
   return periodStart(s.startMonth, anchorIndex(start, s.startMonth) + 1);
+}
+
+/**
+ * The anchor columns after one more payment date change. A change in the same
+ * period as the latest one replaces it; a later one keeps the latest in
+ * `earlierAnchors`. Null when the change starts inside an older period.
+ */
+export function withAnchorChange(
+  s: PeriodSchedule,
+  change: AnchorChange,
+): {
+  periodAnchor: string;
+  periodAnchorFrom: string;
+  earlierAnchors: AnchorChange[];
+} | null {
+  const earlier = [...(s.earlierAnchors ?? [])];
+  if (
+    s.periodAnchor !== null &&
+    s.periodAnchorFrom !== null &&
+    change.from !== s.periodAnchorFrom
+  ) {
+    if (change.from < s.periodAnchor) return null;
+    earlier.push({ from: s.periodAnchorFrom, anchor: s.periodAnchor });
+  }
+  if (change.anchor <= change.from || change.from < s.startMonth) return null;
+  return {
+    periodAnchor: change.anchor,
+    periodAnchorFrom: change.from,
+    earlierAnchors: earlier,
+  };
 }
 
 export function isPeriodStart(date: string, s: PeriodSchedule): boolean {

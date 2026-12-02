@@ -2,6 +2,8 @@
 
 ## Unreleased: first release, one academy
 
+- The academy picks rolling or calendar months (ADR 167, spec S9). Memberships, Setup has a Membership periods row for the owner. In Calendar months a new membership starts on the 1st, Record months never moves the payment day, and Payment date is hidden. Switching does not change existing memberships. Migration `0025_period_mode` adds `membership_policy.period_mode`.
+- Record a payment with the day it was paid (ADR 166, spec S9, O7). Record months has a Paid on day: the owner can pick up to 3 months back, a manager records today. The months roll from that day. Every payment date change is kept. Staff and students see paid on and valid until, and the owner's Membership tab lists who changed which date. Migration `0024_earlier_anchors` adds `access_assignment.earlier_anchors`.
 - The class roster shows attendance marks only once the class has started (spec O5). Before that, each row is one line with the name and, for the owner, a Cancel button that asks to confirm.
 - Students opens on Members when there are no requests to approve (spec O4). With requests waiting it still opens on Requests.
 - Phone layout fixes for staff. In the class roster, Cancel booking is an icon on narrow screens, so the student's name is readable. A join request no longer shows the "awaiting approval" tag or the membership line, and Approve and Decline sit under the details.

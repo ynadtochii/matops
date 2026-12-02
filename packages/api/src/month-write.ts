@@ -46,6 +46,7 @@ export async function loadAssignment(db: TenantTx, id: string) {
       endMonth: accessAssignment.endMonth,
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
+      earlierAnchors: accessAssignment.earlierAnchors,
       assigningEntityId: accessAssignment.assigningEntityId,
     })
     .from(accessAssignment)

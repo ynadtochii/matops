@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 
 import type { TenantTx } from "@matops/db";
+import type { PeriodMode } from "@matops/domain";
 import { and, eq, inArray, isNull, or, sql } from "@matops/db";
 import {
   accessAssignment,
@@ -90,6 +91,7 @@ export async function currentMonthOf(db: TenantTx): Promise<{
   next: string;
   today: string;
   timeZone: string;
+  periodMode: PeriodMode;
 }> {
   const calendar = await membershipCalendar(db);
   const now = new Date();
@@ -99,6 +101,7 @@ export async function currentMonthOf(db: TenantTx): Promise<{
     next: nextMonth(month),
     today: localDateISO(now, calendar.timeZone),
     timeZone: calendar.timeZone,
+    periodMode: calendar.periodMode,
   };
 }
 

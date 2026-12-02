@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { formatMoney } from "@matops/domain";
+import { formatDay, formatMoney } from "@matops/domain";
 import { cn } from "@matops/ui";
 import { Button } from "@matops/ui/button";
 import { toast } from "@matops/ui/toast";
@@ -97,9 +97,10 @@ export function MonthsTab() {
                     ? ` · ${formatMoney(r.amount.priceMinor, r.amount.currency)}`
                     : " · no price yet"}
                 </span>
-                {r.paid && r.paidUntilLabel && (
+                {r.paid && r.validUntil && (
                   <span className="text-muted-foreground text-xs">
-                    Paid through {r.paidUntilLabel}
+                    {r.paidOn ? `Paid on ${formatDay(r.paidOn)} · ` : ""}
+                    Valid until {formatDay(r.validUntil)}
                   </span>
                 )}
                 {!r.paid && r.paymentRequired && (
@@ -112,7 +113,11 @@ export function MonthsTab() {
                     {r.overdue
                       ? `Blocked since ${r.deadlineLabel}`
                       : `Until ${r.deadlineLabel}`}
-                    {r.deadlineMoved ? " (date changed)" : ""}
+                    {r.deadlineChangedBy
+                      ? ` (changed by ${r.deadlineChangedBy})`
+                      : r.deadlineMoved
+                        ? " (date changed)"
+                        : ""}
                   </span>
                 )}
               </div>

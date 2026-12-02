@@ -1,9 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { addDays, formatDay, paymentDayLabel } from "@matops/domain";
+import {
+  addDays,
+  dateYearFmt,
+  formatDay,
+  paymentDayLabel,
+} from "@matops/domain";
 import { Button } from "@matops/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@matops/ui/dialog";
 import { FieldError } from "@matops/ui/field";
@@ -267,5 +272,43 @@ export function DueDateDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function changeText(event: string, deadline: Date | null): string {
+  switch (event) {
+    case "payment_date_changed":
+      return "changed the payment date";
+    case "due_date_changed":
+      return deadline
+        ? `changed the due date to ${dateYearFmt.format(deadline)}`
+        : "changed the due date";
+    case "due_date_reset":
+      return "reset the due date";
+    default:
+      return "adjusted a payment";
+  }
+}
+
+export function DateChanges({ assignmentId }: { assignmentId: string }) {
+  const trpc = useTRPC();
+  const history = useQuery(
+    trpc.accessPlan.dateHistory.queryOptions({ assignmentId }),
+  );
+  if (!history.data?.length) return null;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium">Date changes</span>
+      <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
+        {history.data.map((c) => (
+          <li key={c.id}>
+            {dateYearFmt.format(c.createdAt)} · {c.actorName ?? "Someone"} ·{" "}
+            {changeText(c.event, c.deadline)}
+            {c.reason ? ` · ${c.reason}` : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

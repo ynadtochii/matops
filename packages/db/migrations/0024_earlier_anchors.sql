@@ -1,0 +1,1 @@
+ALTER TABLE "access_assignment" ADD COLUMN "earlier_anchors" jsonb DEFAULT '[]'::jsonb NOT NULL;
