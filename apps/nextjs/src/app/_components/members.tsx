@@ -6,7 +6,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, Search } from "lucide-react";
 
 import type { RouterOutputs } from "@matops/api";
-import { isPendingCoach, runsBranch } from "@matops/domain";
+import type { PayFilter } from "@matops/domain";
+import {
+  isPendingCoach,
+  localDateISO,
+  payMatches,
+  paySummary,
+  runsBranch,
+} from "@matops/domain";
 import { cn } from "@matops/ui";
 import { ConfirmDialog } from "@matops/ui/alert-dialog";
 import { Button } from "@matops/ui/button";
@@ -28,10 +35,12 @@ import { Avatar } from "./avatar";
 import { useEntity } from "./entity";
 import { LeadsPipeline } from "./leads";
 import { MemberDetail, MemberRow } from "./member-detail";
+import { PaymentsToCheck, useToCheckCount } from "./memberships/to-check";
 import { Eyebrow, RESOLVE } from "./primitives";
 import { SkeletonRows } from "./skeletons";
 import { EmptyState, ErrorState } from "./states";
 import { Tabs } from "./tabs";
+import { useMinuteClock } from "./use-clock";
 
 export type Member = RouterOutputs["membership"]["members"][number];
 export type MemberHistory = RouterOutputs["membership"]["memberHistory"];
@@ -41,6 +50,19 @@ type MemberTab = "requests" | "members" | "leads" | "archived";
 const isMemberTab = (v: string | null): v is MemberTab =>
   v === "requests" || v === "members" || v === "leads" || v === "archived";
 type MemberDialog = "suspend" | "archive" | "purge";
+
+const PAY_FILTERS: { id: PayFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "unpaid", label: "Unpaid" },
+  { id: "due", label: "Due soon" },
+  { id: "check", label: "To check" },
+  { id: "none", label: "No membership" },
+];
+
+const isPayFilter = (v: string | null): v is PayFilter =>
+  PAY_FILTERS.some((f) => f.id === v);
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const PEOPLE = "divide-border flex flex-col divide-y";
 
@@ -197,6 +219,9 @@ export function Members() {
   const memberList = useQuery(trpc.membership.members.queryOptions());
   const academy = useEntity();
   const owner = runsBranch(academy);
+  const payments = owner && academy.membershipEnforced;
+  const toCheck = useToCheckCount(payments);
+  const now = useMinuteClock();
   const archivedList = useQuery({
     ...trpc.membership.archived.queryOptions(),
     enabled: owner,
@@ -214,6 +239,11 @@ export function Members() {
   const tabParam = searchParams.get("tab");
   const [tab, setTab] = useState<MemberTab | null>(
     isMemberTab(tabParam) ? tabParam : memberParam !== null ? "members" : null,
+  );
+
+  const payParam = searchParams.get("pay");
+  const [payFilter, setPayFilter] = useState<PayFilter>(
+    isPayFilter(payParam) ? payParam : "all",
   );
 
   const [query, setQuery] = useState("");
@@ -322,8 +352,10 @@ export function Members() {
     : [];
   // With nothing to approve, open on the roster. Chosen once, after the first
   // load, so clearing the last request keeps the "No one is waiting" view.
-  if (tab === null && memberList.data) {
-    setTab(pending.length + eraseRequests.length > 0 ? "requests" : "members");
+  const waiting =
+    pending.length + eraseRequests.length + (payments ? toCheck.count : 0);
+  if (tab === null && memberList.data && (!payments || toCheck.loaded)) {
+    setTab(waiting > 0 ? "requests" : "members");
   }
   // Drop-in leads are owner-only (`dropIn.list`), so an instructor arriving on
   // `?tab=leads` lands on the queue they can actually clear (ADR 75).
@@ -333,10 +365,18 @@ export function Members() {
       : tab;
   const active = members.filter((m) => m.status !== "pending");
   const archived = archivedList.data ?? [];
+  const inAWeek = localDateISO(
+    new Date(now.getTime() + WEEK_MS),
+    academy.timeZone ?? "UTC",
+  );
+  const showPay = payments && active.some((m) => m.pay !== null);
   const shownActive = active.filter(
     (m) =>
-      needle === "" ||
-      `${m.name} ${m.email} ${m.phone ?? ""}`.toLowerCase().includes(needle),
+      (needle === "" ||
+        `${m.name} ${m.email} ${m.phone ?? ""}`
+          .toLowerCase()
+          .includes(needle)) &&
+      (!showPay || payMatches(m.pay, payFilter, now, inAWeek)),
   );
   // Pending state is scoped to the member being acted on, so approving one
   // person doesn't grey out every other row's buttons.
@@ -367,7 +407,7 @@ export function Members() {
           {
             id: "requests",
             label: "Requests",
-            count: pending.length + eraseRequests.length,
+            count: waiting,
           },
           { id: "members", label: "Members", count: active.length },
           ...(owner
@@ -417,16 +457,20 @@ export function Members() {
                     </MemberRow>
                   ))}
                 </div>
-                <Eyebrow>Join requests</Eyebrow>
               </>
             )}
+            {!listState &&
+              pending.length > 0 &&
+              (eraseRequests.length > 0 || (payments && toCheck.count > 0)) && (
+                <Eyebrow>Join requests</Eyebrow>
+              )}
             {listState ??
-              (pending.length === 0 ? (
+              (waiting === 0 ? (
                 <EmptyState title="No one is waiting.">
                   New sign-ups land here for you to approve. Share the student
                   link below to bring people in.
                 </EmptyState>
-              ) : (
+              ) : pending.length === 0 ? null : (
                 <div className={PEOPLE}>
                   {pending.map((m) => {
                     const approving =
@@ -468,9 +512,27 @@ export function Members() {
                   })}
                 </div>
               ))}
+            {!listState && payments && (
+              <div className={cn(pending.length > 0 && "mt-6")}>
+                <PaymentsToCheck />
+              </div>
+            )}
           </div>
         ) : shownTab === "members" ? (
           <div className="flex flex-col gap-3">
+            {!listState && showPay && (
+              <>
+                <p className="text-muted-foreground text-sm tabular-nums">
+                  {paySummary(active.map((m) => m.pay))}
+                </p>
+                <Tabs
+                  label="Filter members by payment"
+                  value={payFilter}
+                  onChange={setPayFilter}
+                  tabs={PAY_FILTERS}
+                />
+              </>
+            )}
             {!listState && active.length > 0 && (
               <div className="relative">
                 <Search
@@ -518,9 +580,15 @@ export function Members() {
                   people in.
                 </EmptyState>
               ) : shownActive.length === 0 ? (
-                <EmptyState title="No one matches that search.">
-                  Try part of a name, email or phone number.
-                </EmptyState>
+                needle ? (
+                  <EmptyState title="No one matches that search.">
+                    Try part of a name, email or phone number.
+                  </EmptyState>
+                ) : (
+                  <EmptyState title="Nobody here right now.">
+                    Pick another payment filter to see more members.
+                  </EmptyState>
+                )
               ) : (
                 <div ref={listRef} className={PEOPLE} onKeyDown={walkRows}>
                   {shownActive.map((m) => (

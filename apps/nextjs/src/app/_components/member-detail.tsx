@@ -8,9 +8,12 @@ import {
   compareRank,
   DAY_LABELS,
   disciplineLabel,
+  everyLabel,
+  formatDay,
   formatMoney,
   formatRank,
   isStaffRole,
+  perPeriodLabel,
   RANK_SYSTEMS,
   rankDisciplines,
   runsBranch,
@@ -32,7 +35,7 @@ import { dateFmt } from "~/lib/format";
 import { useTRPC } from "~/trpc/react";
 import { Avatar } from "./avatar";
 import { useEntity, useOrganization } from "./entity";
-import { DueDateDialog, PaymentDateDialog } from "./payment-dates";
+import { DateChanges, DueDateDialog, PaymentDateDialog } from "./payment-dates";
 import { DriftBadge, LIST, RESOLVE, TAP } from "./primitives";
 import { PurchaseList, RecordMonthsDialog } from "./record-months";
 import { SkeletonLines, SkeletonRows } from "./skeletons";
@@ -53,6 +56,29 @@ const MEMBERSHIP_TAG: Record<string, string> = {
   "pending-approval": "awaiting approval",
   suspended: "suspended",
 };
+
+function PayLine({ pay }: { pay: NonNullable<Member["pay"]> }) {
+  const late = pay.overdue && !pay.paid && !pay.claimed;
+  return (
+    <span
+      className={cn(
+        "text-sm tabular-nums",
+        late ? "text-error-text" : "text-muted-foreground",
+      )}
+    >
+      {pay.planName} ·{" "}
+      {!pay.paymentRequired
+        ? "No payment required"
+        : pay.claimed
+          ? "Payment to check"
+          : pay.paid
+            ? pay.validUntil
+              ? `Valid until ${formatDay(pay.validUntil)}`
+              : "Paid"
+            : `${late ? "Overdue" : "Unpaid"} since ${formatDay(pay.periodStart)}`}
+    </span>
+  );
+}
 
 export function MemberRow({
   m,
@@ -99,13 +125,19 @@ export function MemberRow({
             Staff access. No membership required
           </span>
         )}
-        {!isStaffRole(m) && m.membership?.covered && (
-          <span className="text-muted-foreground text-sm">
-            Covered by {m.membership.planNames.join(", ")}
-          </span>
+        {!isStaffRole(m) && m.status !== "pending" && m.pay ? (
+          <PayLine pay={m.pay} />
+        ) : (
+          !isStaffRole(m) &&
+          m.membership?.covered && (
+            <span className="text-muted-foreground text-sm">
+              Covered by {m.membership.planNames.join(", ")}
+            </span>
+          )
         )}
         {m.status !== "pending" &&
           !isStaffRole(m) &&
+          !m.pay &&
           m.membership &&
           !m.membership.covered && (
             <span className="text-muted-foreground text-sm">
@@ -341,8 +373,8 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     : h.entityIds.map(nameOf).join(" · ")}
                 </span>
                 <span className="text-muted-foreground text-xs">
-                  From {h.startMonth}
-                  {h.endMonth ? ` to ${h.endMonth}` : ""}
+                  From {formatDay(h.startMonth)}
+                  {h.endMonth ? ` to ${formatDay(h.endMonth)}` : ""}
                   {h.assigningEntityId
                     ? ` · added at ${nameOf(h.assigningEntityId)}`
                     : ""}
@@ -354,15 +386,21 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                       ? ` · ${formatMoney(h.amount.priceMinor, h.amount.currency)}`
                       : ""}{" "}
                     · {h.paid ? "paid" : "not paid yet"}
-                    {h.paidUntilLabel
-                      ? ` · paid through ${h.paidUntilLabel}`
-                      : ""}
+                  </span>
+                )}
+                {h.status === "active" && h.paid && h.validUntil && (
+                  <span className="text-muted-foreground text-xs">
+                    {h.paidOn ? `Paid on ${formatDay(h.paidOn)} · ` : ""}
+                    Valid until {formatDay(h.validUntil)}
                   </span>
                 )}
                 {h.status === "active" && h.nextPaymentLabel && (
                   <span className="text-muted-foreground text-xs">
-                    Pays on {h.paymentDayLabel} · next payment{" "}
-                    {h.nextPaymentLabel}
+                    Pays{" "}
+                    {h.periodWeeks
+                      ? everyLabel(h.periodWeeks)
+                      : `on ${h.paymentDayLabel}`}{" "}
+                    · next payment {h.nextPaymentLabel}
                   </span>
                 )}
                 {h.status === "active" &&
@@ -376,6 +414,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     </span>
                   )}
                 <PurchaseList held={h} />
+                <DateChanges assignmentId={h.id} />
               </div>
               <div className="flex flex-wrap items-start justify-end gap-2">
                 {h.status === "active" && h.month && (
@@ -404,10 +443,11 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     variant="outline"
                     onClick={() => setRecording(h.id)}
                   >
-                    Record months
+                    {h.periodWeeks ? "Record periods" : "Record months"}
                   </Button>
                 )}
                 {isGymOwner &&
+                  h.periodMode === "rolling" &&
                   h.status === "active" &&
                   h.month &&
                   !h.endMonth && (
@@ -486,6 +526,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                   month: h.month,
                   nextPaymentOn: h.nextPaymentOn,
                   paymentDateFrom: h.paymentDateFrom,
+                  periodWeeks: h.periodWeeks,
                 }}
                 onOpenChange={close}
               />
@@ -538,7 +579,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
             {offerable.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.priceMinor !== null && p.currency
-                  ? `${p.name} · ${formatMoney(p.priceMinor, p.currency)} a month`
+                  ? `${p.name} · ${formatMoney(p.priceMinor, p.currency)} ${perPeriodLabel(p.periodWeeks)}`
                   : `${p.name} · no price yet`}
               </option>
             ))}

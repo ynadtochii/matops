@@ -1,9 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { matchMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarCheck,
   CalendarDays,
@@ -151,8 +152,30 @@ export function AppShell({
   children: ReactNode;
 }) {
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const pathname = usePathname();
   const organization = useOrganization();
+
+  useEffect(
+    () =>
+      queryClient.getMutationCache().subscribe((event) => {
+        if (
+          event.type === "updated" &&
+          event.action.type === "success" &&
+          [trpc.accessPlan.pathKey(), trpc.cardPayment.pathKey()].some(
+            (mutationKey) => matchMutation({ mutationKey }, event.mutation),
+          )
+        ) {
+          void queryClient.invalidateQueries(
+            trpc.membership.members.pathFilter(),
+          );
+          void queryClient.invalidateQueries(
+            trpc.stats.navigationSummary.pathFilter(),
+          );
+        }
+      }),
+    [queryClient, trpc],
+  );
   const routeEntityId = entityFromPath(pathname);
   const selectedBranch = routeEntityId
     ? organization.entities.find((entity) => entity.id === routeEntityId)
@@ -266,10 +289,9 @@ function ShellChrome({
           {
             path: "/memberships",
             href: "/memberships",
-            label: "Memberships",
+            label: "Plans",
             icon: <CreditCard aria-hidden />,
             show: true,
-            badge: badgeFor(summaryStatus, counts?.memberships),
           },
         ]
       : []),

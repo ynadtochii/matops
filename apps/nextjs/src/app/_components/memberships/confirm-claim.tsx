@@ -9,8 +9,10 @@ import {
   formatMoney,
   nextPeriod,
   paymentDayLabel,
+  paysLabel,
   periodLastDay,
   periodsFrom,
+  periodsLabel,
   upfrontTotal,
 } from "@matops/domain";
 import { Button } from "@matops/ui/button";
@@ -139,7 +141,9 @@ export function ConfirmClaimDialog({
             </div>
           )}
           <div className="flex flex-col gap-2">
-            <Label htmlFor="claim-months">Months</Label>
+            <Label htmlFor="claim-months">
+              {schedule.periodWeeks ? "Periods" : "Months"}
+            </Label>
             <Select
               id="claim-months"
               className="w-32"
@@ -150,7 +154,7 @@ export function ConfirmClaimDialog({
               {Array.from({ length: defaults.maxMonths }, (_, i) => i + 1).map(
                 (n) => (
                   <option key={n} value={n}>
-                    {n === 1 ? "1 month" : `${n} months`}
+                    {periodsLabel(n, schedule.periodWeeks)}
                   </option>
                 ),
               )}
@@ -160,8 +164,8 @@ export function ConfirmClaimDialog({
             <p className="bg-surface-1 rounded-md p-3 text-sm">
               Covers {formatDay(first)} to{" "}
               {formatDay(periodLastDay(last, schedule))}. Next payment{" "}
-              {formatDay(nextPeriod(last, schedule))}, then on{" "}
-              {paymentDayLabel(first)} of each month.
+              {formatDay(nextPeriod(last, schedule))}, then{" "}
+              {paysLabel(paymentDayLabel(first), schedule.periodWeeks)}.
               {expected !== null && (
                 <>
                   {" "}

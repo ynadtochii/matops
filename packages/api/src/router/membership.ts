@@ -54,6 +54,7 @@ import {
   isStudentMember,
   isSuspended,
   publicFileUrl,
+  runsBranch,
   signupWrites,
   trainingStats,
 } from "@matops/domain";
@@ -86,6 +87,7 @@ import {
   staffIdentityProcedure,
   staffProcedure,
 } from "../trpc";
+import { loadMonthBoard } from "./access-plan/months";
 
 type BaseContext = Awaited<ReturnType<typeof createTRPCContext>>;
 /** Context inside a `protectedProcedure` — the session is guaranteed present. */
@@ -424,27 +426,58 @@ export const membershipRouter = {
         .select({ membershipEnforcedAt: entity.membershipEnforcedAt })
         .from(entity)
         .where(eq(entity.id, ctx.academyId));
-      const standing = await loadRosterStanding(ctx.db, {
-        entityId: ctx.academyId,
-        people: rows.map((r) => ({
-          userId: r.userId,
-          status: r.status,
-          role: r.role,
-        })),
-        now,
-      });
+      const money =
+        runsBranch(ctx.membership) && academy?.membershipEnforcedAt != null;
+      const standing = money
+        ? await loadRosterStanding(ctx.db, {
+            entityId: ctx.academyId,
+            people: rows.map((r) => ({
+              userId: r.userId,
+              status: r.status,
+              role: r.role,
+            })),
+            now,
+          })
+        : null;
+      const board = money
+        ? (await loadMonthBoard(ctx.db, { payOnly: true })).rows
+        : [];
+      const rank = (b: (typeof board)[number]) =>
+        b.paymentRequired ? (b.paid ? 1 : 0) : 2;
+      const boardByUser = new Map<string, (typeof board)[number]>();
+      for (const b of board) {
+        const seen = boardByUser.get(b.userId);
+        if (!seen || rank(b) < rank(seen)) boardByUser.set(b.userId, b);
+      }
+      const payOf = (userId: string) => {
+        const row = boardByUser.get(userId);
+        return row
+          ? {
+              planName: row.planName,
+              periodStart: row.month,
+              paid: row.paid,
+              claimed: row.claimed,
+              paymentRequired: row.paymentRequired,
+              paidOn: row.paidOn,
+              validUntil: row.validUntil,
+              deadline: row.deadline,
+              overdue: row.overdue,
+              amount: row.amount,
+            }
+          : null;
+      };
       return rows.filter(isOnRoster).map((r) => {
-        const membership = standing.get(r.userId) ?? null;
+        const membership = standing?.get(r.userId) ?? null;
         return {
-          membership:
-            academy?.membershipEnforcedAt && membership
-              ? {
-                  verdict: membership.verdict,
-                  accessSource: membership.accessSource,
-                  covered: membership.covered,
-                  planNames: membership.planNames,
-                }
-              : null,
+          pay: payOf(r.userId),
+          membership: membership
+            ? {
+                verdict: membership.verdict,
+                accessSource: membership.accessSource,
+                covered: membership.covered,
+                planNames: membership.planNames,
+              }
+            : null,
           memberId: r.memberId,
           personId: r.personId,
           // A shared membership keys on the person, not on their standing at one

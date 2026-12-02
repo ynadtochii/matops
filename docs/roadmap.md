@@ -188,6 +188,10 @@ Status: **built, not clicked through and the suites not run here**. Static gates
 | Pay several months upfront: one rule per plan (percent or price per month from N months), months picker, Pay ahead, Record months, Discard (ADR 161, S9, O7); `0020_upfront` applied to dev 2026-11-01 | done | done | done | done | done | todo |
 | Rolling membership periods from the start day, owner changes payment date and due date (ADR 163, FA4, S9, O7); `0021_rolling_periods` applied to dev 2026-11-15 | done | done | done | done | done | todo |
 | Confirm a claim with start day and months, defaults from the claim, owner overrides (ADR 164, O7) | n/a | done | done | n/a | done | n/a |
+| Record a payment with its Paid on day, keep every payment date change, show paid on, valid until and date changes (ADR 166, S9, O7); `0024_earlier_anchors` not applied yet | done | done | done | done | done | todo |
+| The academy picks rolling or calendar months in Setup (ADR 167, S9, O7); `0025_period_mode` not applied yet | done | done | done | n/a | done | todo |
+| Rolling periods by month or every N weeks, saved on each membership, week wording (ADR 168, S9, O7); `0026_period_weeks` not applied yet | done | done | done | done | done | todo |
+| Payments live on Students: payment line, filters and summary on Members, Payments to check on Requests, Memberships becomes Plans (ADR 169, O1, O4, O7); no migration | n/a | done | done | n/a | done | n/a |
 | People list: columns at 200 rows         | n/a (removed, ADR 142) | n/a | done | n/a | n/a | n/a |
 | Person: the actions ranked               | n/a (removed, ADR 142) | n/a | done | n/a | n/a | n/a |
 | Roster: the day's work before setup      | n/a | n/a | done | n/a | n/a | n/a |

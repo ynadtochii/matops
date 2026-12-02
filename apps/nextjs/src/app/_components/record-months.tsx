@@ -5,8 +5,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { RouterOutputs } from "@matops/api";
 import {
+  formatDay,
   formatMoney,
   MAX_UPFRONT_MONTHS,
+  paidOnProblem,
+  periodNoun,
+  periodsLabel,
+  periodStart,
+  RECORD_BACKDATE_MONTHS,
   upfrontRuleLabel,
   upfrontTotal,
 } from "@matops/domain";
@@ -45,6 +51,11 @@ export function RecordMonthsDialog({
   const [methodId, setMethodId] = useState("");
   const [total, setTotal] = useState("");
   const [note, setNote] = useState("");
+  const today = held.today;
+  const weeks = held.periodWeeks;
+  const nouns = `${periodNoun(weeks)}s`;
+  const Nouns = weeks ? "Periods" : "Months";
+  const [paidOn, setPaidOn] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const count = Number(months);
   const valid =
@@ -57,22 +68,25 @@ export function RecordMonthsDialog({
     trpc.accessPlan.recordPurchase.mutationOptions({
       onSuccess: async () => {
         await queryClient.invalidateQueries(trpc.accessPlan.pathFilter());
-        toast.success("Months recorded as paid");
+        toast.success(`${Nouns} recorded as paid`);
         onOpenChange(false);
       },
-      onError: (e) => toast.error(e.message || "Couldn't record that."),
+      onError: (e) => setError(e.message || "Couldn't record that."),
     }),
   );
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
-        <DialogTitle>Record months paid for {held.planName}</DialogTitle>
+        <DialogTitle>
+          Record {nouns} paid for {held.planName}
+        </DialogTitle>
         <p className="text-muted-foreground text-sm">
-          The months start after the last month already paid or waiting for a
-          check.
+          {held.periodMode === "monthly"
+            ? "Months start on the 1st, from the month of the paid on day, or after the months already paid."
+            : `The ${nouns} start on the Paid on day. If that period is already paid or waiting for a check, they start after it.`}
           {plan?.discount
-            ? ` ${upfrontRuleLabel(plan.discount, currency)}.`
+            ? ` ${upfrontRuleLabel(plan.discount, currency, weeks)}.`
             : ""}
         </p>
         <form
@@ -80,7 +94,7 @@ export function RecordMonthsDialog({
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid) {
-              setError(`Pick 1 to ${MAX_UPFRONT_MONTHS} months.`);
+              setError(`Pick 1 to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
               return;
             }
             const custom = total.trim()
@@ -90,10 +104,17 @@ export function RecordMonthsDialog({
               setError("Give the total as a number, like 135 or 135.50.");
               return;
             }
+            if (owner && paidOnProblem(paidOn, today)) {
+              setError(
+                `Pick today or a day in the last ${RECORD_BACKDATE_MONTHS} months.`,
+              );
+              return;
+            }
             setError(null);
             record.mutate({
               assignmentId: held.id,
               months: count,
+              ...(owner ? { paidOn } : {}),
               ...(custom !== undefined ? { totalMinor: custom } : {}),
               ...(methodId ? { methodId } : {}),
               ...(note.trim() ? { note: note.trim() } : {}),
@@ -101,7 +122,7 @@ export function RecordMonthsDialog({
           }}
         >
           <div className="flex flex-col gap-2">
-            <Label htmlFor="record-months">Months</Label>
+            <Label htmlFor="record-months">{Nouns}</Label>
             <Input
               id="record-months"
               inputMode="numeric"
@@ -110,8 +131,25 @@ export function RecordMonthsDialog({
               onChange={(e) => setMonths(e.target.value)}
             />
           </div>
+          {owner ? (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="record-paid-on">Paid on</Label>
+              <Input
+                id="record-paid-on"
+                type="date"
+                className="w-44"
+                value={paidOn}
+                min={periodStart(today, -RECORD_BACKDATE_MONTHS)}
+                max={today}
+                onChange={(e) => setPaidOn(e.target.value)}
+              />
+            </div>
+          ) : (
+            <p className="text-sm">Paid on today, {formatDay(today)}.</p>
+          )}
           {quote && (
             <p className="bg-surface-1 rounded-md p-3 text-sm">
+              {weeks ? `${periodsLabel(count, weeks)}. ` : ""}
               Total{" "}
               <span className="font-semibold tabular-nums">
                 {formatMoney(quote.totalMinor, currency)}

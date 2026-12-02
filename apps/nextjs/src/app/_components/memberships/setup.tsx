@@ -6,11 +6,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
 
 import type { RouterOutputs } from "@matops/api";
-import type { PaymentMethodKind } from "@matops/domain";
+import type { PaymentMethodKind, PeriodMode } from "@matops/domain";
 import {
+  DEFAULT_PERIOD_WEEKS,
+  graceDaysFor,
   isOwner,
   MAX_PAYMENT_METHODS,
+  MAX_PERIOD_WEEKS,
   PAYMENT_METHOD_DEFAULT_LABEL,
+  paymentsPerYear,
 } from "@matops/domain";
 import { cn } from "@matops/ui";
 import { ConfirmDialog } from "@matops/ui/alert-dialog";
@@ -97,6 +101,7 @@ export function SetupTab() {
       <PaymentMethodSettings />
       <CardPaymentHookSection />
       <GraceDaysSection />
+      <PeriodModeSection />
     </div>
   );
 }
@@ -238,6 +243,8 @@ function GraceDaysSection() {
         <GraceDaysForm
           key={policy.data.graceDays}
           graceDays={policy.data.graceDays}
+          periodMode={policy.data.periodMode}
+          periodWeeks={policy.data.periodWeeks}
           timeZone={policy.data.effective}
           onSave={() =>
             queryClient.invalidateQueries(trpc.accessPlan.pathFilter())
@@ -251,11 +258,15 @@ function GraceDaysSection() {
 
 function GraceDaysForm({
   graceDays,
+  periodMode,
+  periodWeeks,
   calendarTimeZone,
   timeZone,
   onSave,
 }: {
   graceDays: number;
+  periodMode: PeriodMode;
+  periodWeeks: number | null;
   calendarTimeZone: string | null;
   timeZone: string;
   onSave: () => Promise<void>;
@@ -263,6 +274,7 @@ function GraceDaysForm({
   const trpc = useTRPC();
   const [value, setValue] = useState(String(graceDays));
   const [error, setError] = useState<string | null>(null);
+  const capped = graceDaysFor(Number(value), periodWeeks);
   const save = useMutation(
     trpc.accessPlan.setPolicy.mutationOptions({
       onSuccess: async () => {
@@ -281,6 +293,7 @@ function GraceDaysForm({
         const parsed = MembershipPolicySchema.safeParse({
           graceDays: Number(value),
           calendarTimeZone,
+          periodMode,
         });
         if (!parsed.success || value.trim() === "") {
           setError("Give a whole number of days from 0 to 28.");
@@ -312,10 +325,159 @@ function GraceDaysForm({
         Save
       </Button>
       <p className="text-muted-foreground w-full text-sm">
-        Months start on the 1st, in {timeZone} time.
+        {periodMode === "monthly"
+          ? `Months start on the 1st, in ${timeZone} time.`
+          : `Days count in ${timeZone} time.`}
+        {periodWeeks !== null &&
+          capped < Number(value) &&
+          ` With ${periodWeeks}-week periods, students get at most ${capped} days.`}
       </p>
       {error && <FieldError className="w-full">{error}</FieldError>}
     </form>
+  );
+}
+
+const PERIOD_MODE_BLURB =
+  "Switching changes new memberships and new payments. Existing memberships keep their dates and their current length. A plan price is the price of one new period, so check your prices after you switch.";
+
+type PeriodChoice = "monthly" | "rolling" | "weeks";
+
+const PERIOD_CHOICES: Record<PeriodChoice, { label: string; help: string }> = {
+  monthly: {
+    label: "Calendar months",
+    help: "Everyone pays on the 1st of the month.",
+  },
+  rolling: {
+    label: "Rolling by month",
+    help: "A month runs from the day the student pays.",
+  },
+  weeks: {
+    label: "Rolling every N weeks",
+    help: "A period runs a set number of weeks from the day the student pays.",
+  },
+};
+
+function weeksHelp(weeks: number): string {
+  const every = weeks === 1 ? "Every week" : `Every ${weeks} weeks`;
+  return `${every} means ${paymentsPerYear(weeks)} payments a year.`;
+}
+
+function PeriodModeSection() {
+  const trpc = useTRPC();
+  const policy = useQuery(trpc.accessPlan.policy.queryOptions());
+
+  return (
+    <SettingsSection
+      index={4}
+      title="Membership periods"
+      blurb={PERIOD_MODE_BLURB}
+    >
+      {policy.isPending ? (
+        <SkeletonRows rows={1} inList />
+      ) : policy.isError ? (
+        <ErrorState
+          label="your membership periods"
+          onRetry={() => void policy.refetch()}
+        />
+      ) : (
+        <PeriodModeRow policy={policy.data} />
+      )}
+    </SettingsSection>
+  );
+}
+
+function PeriodModeRow({
+  policy,
+}: {
+  policy: RouterOutputs["accessPlan"]["policy"];
+}) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const save = useMutation(
+    trpc.accessPlan.setPolicy.mutationOptions({
+      onSuccess: async () => {
+        await queryClient.invalidateQueries(trpc.accessPlan.pathFilter());
+        toast.success("Saved");
+      },
+      onError: (e) => toast.error(e.message || "Couldn't save that."),
+    }),
+  );
+  const stored: PeriodChoice =
+    policy.periodMode === "monthly"
+      ? "monthly"
+      : policy.periodWeeks
+        ? "weeks"
+        : "rolling";
+  const [choice, setChoice] = useState<PeriodChoice>(stored);
+  const [weeks, setWeeks] = useState(
+    policy.periodWeeks ?? DEFAULT_PERIOD_WEEKS,
+  );
+  const periodWeeks = choice === "weeks" ? weeks : null;
+  const changed = choice !== stored || periodWeeks !== policy.periodWeeks;
+  const help =
+    choice === "weeks" ? weeksHelp(weeks) : PERIOD_CHOICES[choice].help;
+
+  return (
+    <div className={cn(LIST, "flex flex-wrap items-end gap-3 p-4")}>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="period-choice">Periods</Label>
+        <Select
+          id="period-choice"
+          className="w-56"
+          value={choice}
+          onChange={(e) => setChoice(e.target.value as PeriodChoice)}
+        >
+          {(Object.keys(PERIOD_CHOICES) as PeriodChoice[]).map((c) => (
+            <option key={c} value={c}>
+              {PERIOD_CHOICES[c].label}
+            </option>
+          ))}
+        </Select>
+      </div>
+      {choice === "weeks" && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="period-weeks">Weeks</Label>
+          <Select
+            id="period-weeks"
+            className="w-24"
+            value={String(weeks)}
+            onChange={(e) => setWeeks(Number(e.target.value))}
+          >
+            {Array.from({ length: MAX_PERIOD_WEEKS }, (_, i) => i + 1).map(
+              (n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ),
+            )}
+          </Select>
+        </div>
+      )}
+      <ConfirmDialog
+        title="Change membership periods?"
+        description={`${help} ${PERIOD_MODE_BLURB}`}
+        confirmLabel="Change periods"
+        variant="primary"
+        onConfirm={async () => {
+          await save.mutateAsync({
+            graceDays: policy.graceDays,
+            calendarTimeZone: policy.calendarTimeZone,
+            periodMode: choice === "monthly" ? "monthly" : "rolling",
+            periodWeeks,
+          });
+        }}
+        trigger={
+          <Button
+            size="sm"
+            busy={save.isPending}
+            disabled={!changed || save.isPending}
+          >
+            Save
+          </Button>
+        }
+      />
+      <p className="text-muted-foreground w-full text-sm">{help}</p>
+    </div>
   );
 }
 

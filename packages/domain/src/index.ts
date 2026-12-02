@@ -41,6 +41,7 @@ export * from "./membership-month";
 export * from "./claim-confirm";
 export * from "./membership-period";
 export * from "./membership";
+export * from "./member-pay";
 export * from "./notify";
 export * from "./payments";
 export * from "./plan-price";

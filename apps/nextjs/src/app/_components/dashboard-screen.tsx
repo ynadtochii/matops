@@ -16,6 +16,7 @@ import {
   dayWindow,
   isFirstRun,
   isStaff as isStaffOf,
+  isStudentMember,
   leadQueues,
   rosterSummary,
   runsBranch,
@@ -37,6 +38,7 @@ import { useTRPC } from "~/trpc/react";
 import { ClassRoster, ROSTER_DIALOG } from "./class-roster";
 import { useEntity, useEntityHref, useOrganization } from "./entity";
 import { DropInLinkButton } from "./invite-link-card";
+import { useToCheckCount } from "./memberships/to-check";
 import { PageHeader } from "./page-header";
 import {
   disciplineDot,
@@ -124,6 +126,8 @@ export function DashboardScreen() {
     ...trpc.stats.dashboard.queryOptions(),
     enabled: isStaff,
   });
+  const payments = isOwner && c.membershipEnforced;
+  const toCheck = useToCheckCount(payments);
 
   if (!isStaff) return <StudentScreen />;
 
@@ -190,6 +194,25 @@ export function DashboardScreen() {
             label: "Coach requests",
           },
           {
+            key: "payments-to-check",
+            href: href("/members?tab=requests"),
+            count: payments ? toCheck.count : 0,
+            label: "Payments to check",
+          },
+          {
+            key: "unpaid",
+            href: href("/members?tab=members&pay=unpaid"),
+            count: members.filter(
+              (m) =>
+                isStudentMember(m) &&
+                m.status !== "pending" &&
+                m.pay?.paymentRequired &&
+                !m.pay.paid &&
+                !m.pay.claimed,
+            ).length,
+            label: "Unpaid memberships",
+          },
+          {
             key: "leads",
             href: href("/members?tab=leads&stage=new"),
             count: newLeads,
@@ -210,7 +233,8 @@ export function DashboardScreen() {
     week.isPending ||
     attendance.isPending ||
     memberList.isPending ||
-    (isOwner && leads.isPending);
+    (isOwner && leads.isPending) ||
+    (payments && !toCheck.loaded);
   const numbersLoading = week.isPending || memberList.isPending;
   const firstRun = isOwner && isFirstRun(activeCount, weekCount);
 

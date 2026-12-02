@@ -2,10 +2,17 @@ import type { TRPCRouterRecord } from "@trpc/server";
 import { TRPCError } from "@trpc/server";
 
 import type { TenantTx } from "@matops/db";
+import type {
+  AssignmentStatus,
+  PeriodMode,
+  PeriodSchedule,
+  RecordStartProblem,
+} from "@matops/domain";
 import type { StorageClient } from "@matops/storage";
 import {
   and,
   asc,
+  desc,
   eq,
   getStoredFile,
   gte,
@@ -22,9 +29,11 @@ import {
   accessPlanPrice,
   membershipAccessHold,
   membershipMonth,
+  membershipMonthAudit,
   membershipPurchase,
   paymentMethod,
   person,
+  user,
 } from "@matops/db/schema";
 import {
   canMoveClaimStart,
@@ -32,6 +41,7 @@ import {
   CASH_PAID_ON_MAX_DAYS,
   cashPaidOnProblem,
   claimStartDay,
+  claimStartMin,
   claimStartProblem,
   currentPeriod,
   earliestKey,
@@ -55,15 +65,18 @@ import {
   paymentReference,
   periodLabel,
   periodLastDay,
+  periodOf,
   periodsFrom,
   periodsOverlap,
-  periodStart,
   priceForMonth,
   RECEIPT_READ_SECONDS,
+  RECORD_BACKDATE_MONTHS,
+  recordStart,
   rowForMonth,
   runningOn,
   upcomingDueDates,
   upfrontStart,
+  withAnchorChange,
 } from "@matops/domain";
 import {
   ClaimMembershipMonthSchema,
@@ -83,14 +96,17 @@ import {
   enabledPaymentMethods,
   membershipCalendar,
   membershipStanding,
+  paidOnOf,
 } from "../../membership-status";
 import {
   appendMonthAudit,
   ASSIGNMENT_NOT_FOUND,
+  dropStaleUnpaidMonths,
   loadAssignment,
   lockMembershipMonth,
   monthEvidence,
   requireCurrentPeriod,
+  withDroppedDueDates,
   writeMonthDecision,
 } from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
@@ -114,6 +130,153 @@ import { coverageOf, currentMonthOf, pendingChanges } from "./shared";
 
 const MEMBERSHIP_NOT_ACTIVE =
   "That membership is not active, so there is nothing to pay for.";
+
+async function moveStartTo(
+  db: TenantTx,
+  locked: Awaited<ReturnType<typeof lockAssignmentsOf>>,
+  assignment: { id: string; planId: string; endMonth: string | null },
+  startMonth: string,
+  startsOn = startMonth,
+) {
+  const clash = locked.some(
+    (a) =>
+      a.id !== assignment.id &&
+      a.planId === assignment.planId &&
+      a.status !== "cancelled" &&
+      periodsOverlap(a, {
+        startMonth,
+        endMonth: assignment.endMonth,
+      }),
+  );
+  if (clash) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "They already hold this plan on that day. Pick a later start day.",
+    });
+  }
+  await db
+    .update(accessAssignment)
+    .set({ startMonth, startsOn })
+    .where(eq(accessAssignment.id, assignment.id));
+}
+
+/**
+ * Where months recorded with a paid-on day start (ADR 166). Moves the payment
+ * day or the start first when the paid-on day asks for it.
+ */
+async function placeRecordedMonths(
+  ctx: {
+    db: TenantTx;
+    organizationId: string;
+    session: { user: { id: string } };
+  },
+  assignment: { id: string; personId: string },
+  paidOn: string,
+  input: { today: string; mode: PeriodMode; note: string | undefined },
+): Promise<string> {
+  const locked = await lockAssignmentsOf(
+    ctx.db,
+    assignment.personId,
+    ctx.organizationId,
+  );
+  const source = locked.find((a) => a.id === assignment.id);
+  if (!source) {
+    throw new TRPCError({ code: "NOT_FOUND", message: ASSIGNMENT_NOT_FOUND });
+  }
+  const rows = await ctx.db
+    .select({ month: membershipMonth.month, status: membershipMonth.status })
+    .from(membershipMonth)
+    .where(eq(membershipMonth.assignmentId, source.id));
+  const taken = rows.filter((row) => row.status !== "unpaid");
+  const [hold] = await ctx.db
+    .select({ id: membershipAccessHold.id })
+    .from(membershipAccessHold)
+    .where(
+      and(
+        eq(membershipAccessHold.assignmentId, assignment.id),
+        isNull(membershipAccessHold.resolvedAt),
+      ),
+    )
+    .limit(1);
+  const start = recordStart({
+    paidOn,
+    today: input.today,
+    mode: input.mode,
+    schedule: source,
+    status: source.status as AssignmentStatus,
+    taken: new Set(taken.map((row) => row.month)),
+    anyConfirmed: taken.some((row) => row.status === "confirmed"),
+    declined: hold !== undefined,
+  });
+  if (start.problem !== null) {
+    throw new TRPCError({
+      code:
+        start.problem === "after_today" || start.problem === "too_early"
+          ? "BAD_REQUEST"
+          : "CONFLICT",
+      message: RECORD_START_PROBLEM[start.problem],
+    });
+  }
+  if (start.move === "none") return start.first;
+
+  const from = start.move === "anchor" ? periodOf(paidOn, source) : start.first;
+  let schedule: PeriodSchedule;
+  if (start.move === "anchor") {
+    const anchors = withAnchorChange(source, { from, anchor: paidOn });
+    if (!anchors) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message: RECORD_START_PROBLEM.before_change,
+      });
+    }
+    await ctx.db
+      .update(accessAssignment)
+      .set(anchors)
+      .where(eq(accessAssignment.id, assignment.id));
+    schedule = { ...source, ...anchors };
+  } else {
+    await moveStartTo(ctx.db, locked, source, start.first, paidOn);
+    schedule = { ...source, startMonth: start.first };
+  }
+  const dropped = await dropStaleUnpaidMonths(
+    ctx.db,
+    assignment.id,
+    from,
+    schedule,
+  );
+  const note = input.note?.trim();
+  await ctx.db.insert(membershipMonthAudit).values({
+    organizationId: ctx.organizationId,
+    assignmentId: assignment.id,
+    month: from,
+    event: "payment_date_changed",
+    beforeStatus: null,
+    afterStatus: "unpaid",
+    reason: withDroppedDueDates(
+      note ? `Paid on ${paidOn}: ${note}` : `Paid on ${paidOn}`,
+      dropped,
+    ),
+    actorId: ctx.session.user.id,
+  });
+  return start.first;
+}
+
+const RECORD_START_PROBLEM: Record<RecordStartProblem, string> = {
+  after_today: "Pick today or an earlier day.",
+  too_early: `Pick a day in the last ${RECORD_BACKDATE_MONTHS} months.`,
+  inactive: MEMBERSHIP_NOT_ACTIVE,
+  ended:
+    "This membership already has an end date. Record the months on the membership that follows it.",
+  before_change:
+    "That day is before the last payment date change. Pick a later day.",
+  confirmed_before:
+    "That day is before the membership starts, and a payment on it is already confirmed. Pick a later day.",
+  paid_ahead:
+    "A later period is already paid or waiting for a check. Discard that purchase first, or pick a later day.",
+  payment_declined:
+    "A payment on this membership was declined. Resolve it first.",
+};
 
 async function requireProof(
   ctx: {
@@ -295,6 +458,204 @@ function requireMonthVersion(
   }
 }
 
+export async function loadMonthBoard(
+  db: TenantTx,
+  { payOnly = false }: { payOnly?: boolean } = {},
+) {
+  const calendar = await membershipCalendar(db);
+  const today = localDateISO(new Date(), calendar.timeZone);
+
+  const running = await db
+    .select({
+      id: accessAssignment.id,
+      userId: accessAssignment.personId,
+      name: person.name,
+      email: person.email,
+      planId: accessAssignment.planId,
+      planName: accessPlan.name,
+      startMonth: accessAssignment.startMonth,
+      startsOn: accessAssignment.startsOn,
+      endMonth: accessAssignment.endMonth,
+      periodAnchor: accessAssignment.periodAnchor,
+      periodAnchorFrom: accessAssignment.periodAnchorFrom,
+      earlierAnchors: accessAssignment.earlierAnchors,
+      periodWeeks: accessAssignment.periodWeeks,
+      createdAt: accessAssignment.createdAt,
+    })
+    .from(accessAssignment)
+    .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
+    .innerJoin(person, eq(person.id, accessAssignment.personId))
+    .where(
+      and(
+        eq(accessAssignment.status, "active"),
+        // The board is today's bill, so a membership that ended and one that
+        // has not started are both off it (ADR 129).
+        assignmentAppliesInMonth(today),
+      ),
+    )
+    .orderBy(asc(person.name));
+  const held = runningOn(today, running);
+
+  const coverage =
+    held.length && !payOnly
+      ? await db
+          .select({
+            planId: accessPlanEntity.planId,
+            entityId: accessPlanEntity.entityId,
+          })
+          .from(accessPlanEntity)
+      : [];
+  const months = held.length
+    ? await db
+        .select({
+          assignmentId: membershipMonth.assignmentId,
+          month: membershipMonth.month,
+          status: membershipMonth.status,
+          deadline: membershipMonth.deadline,
+          cashPaidOn: membershipMonth.cashPaidOn,
+          reviewedAt: membershipMonth.reviewedAt,
+        })
+        .from(membershipMonth)
+        .where(
+          and(
+            inArray(
+              membershipMonth.assignmentId,
+              held.map((a) => a.id),
+            ),
+            gte(
+              membershipMonth.month,
+              earliestKey(
+                held.map((a) => a.month),
+                today,
+              ),
+            ),
+          ),
+        )
+    : [];
+
+  const prices = held.length
+    ? await db
+        .select({
+          planId: accessPlanPrice.planId,
+          effectiveMonth: accessPlanPrice.effectiveMonth,
+          priceMinor: accessPlanPrice.priceMinor,
+          currency: accessPlanPrice.currency,
+        })
+        .from(accessPlanPrice)
+    : [];
+
+  const ahead = await takenMonths(
+    db,
+    held.map((a) => a.id),
+    earliestKey(
+      held.map((a) => a.month),
+      today,
+    ),
+  );
+  const dueChanges =
+    held.length && !payOnly
+      ? await db
+          .select({
+            assignmentId: membershipMonthAudit.assignmentId,
+            month: membershipMonthAudit.month,
+            actorName: user.name,
+          })
+          .from(membershipMonthAudit)
+          .leftJoin(user, eq(user.id, membershipMonthAudit.actorId))
+          .where(
+            and(
+              inArray(
+                membershipMonthAudit.assignmentId,
+                held.map((a) => a.id),
+              ),
+              eq(membershipMonthAudit.event, "due_date_changed"),
+            ),
+          )
+          .orderBy(desc(membershipMonthAudit.createdAt))
+      : [];
+  const rows = held.map((a) => {
+    const month = a.month;
+    const record = months.find(
+      (m) => m.assignmentId === a.id && m.month === month,
+    );
+    const until = paidUntil(
+      month,
+      new Set(
+        ahead
+          .filter((m) => m.assignmentId === a.id && m.status === "confirmed")
+          .map((m) => m.month),
+      ),
+      a,
+    );
+    const amount = priceForMonth(
+      prices.filter((p) => p.planId === a.planId),
+      month,
+    );
+    const paymentRequired = !isFreeMembershipMonth(amount);
+    const computedDeadline = payDeadline({
+      month,
+      startMonth: a.startMonth,
+      joinedOn: a.startsOn,
+      periodWeeks: a.periodWeeks,
+      policy: calendar,
+    });
+    const deadline = record?.deadline ?? computedDeadline;
+    const deadlineMoved =
+      record?.deadline != null &&
+      record.deadline.getTime() !== computedDeadline.getTime();
+    return {
+      assignmentId: a.id,
+      userId: a.userId,
+      name: a.name,
+      email: a.email,
+      planName: a.planName,
+      entityIds: coverage
+        .filter((c) => c.planId === a.planId)
+        .map((c) => c.entityId)
+        .sort(),
+      month,
+      periodLabel: periodLabel(month, a),
+      paid: record?.status === "confirmed",
+      claimed: record?.status === "reported",
+      paidOn:
+        record?.status === "confirmed"
+          ? paidOnOf(record, calendar.timeZone)
+          : null,
+      validUntil: until ? periodLastDay(until, a) : null,
+      paidUntilLabel:
+        until && until !== month ? formatDay(periodLastDay(until, a)) : null,
+      // What THIS period cost, which a later price change must not rewrite.
+      amount,
+      paymentRequired,
+      deadline,
+      deadlineMoved,
+      deadlineChangedBy: deadlineMoved
+        ? (dueChanges.find((c) => c.assignmentId === a.id && c.month === month)
+            ?.actorName ?? null)
+        : null,
+      deadlineLabel: formatDeadline(deadline, calendar.timeZone),
+      deadlineOn: localDateISO(deadline, calendar.timeZone),
+      dueDates: upcomingDueDates({
+        current: month,
+        schedule: a,
+        recorded: months.filter((m) => m.assignmentId === a.id),
+        policy: calendar,
+      }),
+      overdue: paymentRequired && deadline.getTime() <= Date.now(),
+    };
+  });
+
+  return {
+    month: monthOf(new Date(), calendar.timeZone),
+    timeZone: calendar.timeZone,
+    paidCount: rows.filter((r) => r.paid).length,
+    // Plans an owner has not priced yet. Named rather than counted into a
+    // total, because a missing price is a gap to fix and not a zero.
+    unpriced: rows.filter((r) => r.amount === null).length,
+    rows,
+  };
+}
+
 export const monthPaymentProcedures = {
   /**
    * Tick one month of one shared membership paid or unpaid.
@@ -410,162 +771,9 @@ export const monthPaymentProcedures = {
    * A month with no row is unpaid, and nothing here writes one to tidy the
    * list up.
    */
-  monthBoard: organizationManagerProcedure.query(async ({ ctx }) => {
-    const calendar = await membershipCalendar(ctx.db);
-    const today = localDateISO(new Date(), calendar.timeZone);
-
-    const running = await ctx.db
-      .select({
-        id: accessAssignment.id,
-        userId: accessAssignment.personId,
-        name: person.name,
-        email: person.email,
-        planId: accessAssignment.planId,
-        planName: accessPlan.name,
-        startMonth: accessAssignment.startMonth,
-        startsOn: accessAssignment.startsOn,
-        endMonth: accessAssignment.endMonth,
-        periodAnchor: accessAssignment.periodAnchor,
-        periodAnchorFrom: accessAssignment.periodAnchorFrom,
-        createdAt: accessAssignment.createdAt,
-      })
-      .from(accessAssignment)
-      .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
-      .innerJoin(person, eq(person.id, accessAssignment.personId))
-      .where(
-        and(
-          eq(accessAssignment.status, "active"),
-          // The board is today's bill, so a membership that ended and one that
-          // has not started are both off it (ADR 129).
-          assignmentAppliesInMonth(today),
-        ),
-      )
-      .orderBy(asc(person.name));
-    const held = runningOn(today, running);
-
-    const coverage = held.length
-      ? await ctx.db
-          .select({
-            planId: accessPlanEntity.planId,
-            entityId: accessPlanEntity.entityId,
-          })
-          .from(accessPlanEntity)
-      : [];
-    const months = held.length
-      ? await ctx.db
-          .select({
-            assignmentId: membershipMonth.assignmentId,
-            month: membershipMonth.month,
-            status: membershipMonth.status,
-            deadline: membershipMonth.deadline,
-          })
-          .from(membershipMonth)
-          .where(
-            and(
-              inArray(
-                membershipMonth.assignmentId,
-                held.map((a) => a.id),
-              ),
-              gte(
-                membershipMonth.month,
-                earliestKey(
-                  held.map((a) => a.month),
-                  today,
-                ),
-              ),
-            ),
-          )
-      : [];
-
-    const prices = held.length
-      ? await ctx.db
-          .select({
-            planId: accessPlanPrice.planId,
-            effectiveMonth: accessPlanPrice.effectiveMonth,
-            priceMinor: accessPlanPrice.priceMinor,
-            currency: accessPlanPrice.currency,
-          })
-          .from(accessPlanPrice)
-      : [];
-
-    const ahead = await takenMonths(
-      ctx.db,
-      held.map((a) => a.id),
-      earliestKey(
-        held.map((a) => a.month),
-        today,
-      ),
-    );
-    const rows = held.map((a) => {
-      const month = a.month;
-      const record = months.find(
-        (m) => m.assignmentId === a.id && m.month === month,
-      );
-      const until = paidUntil(
-        month,
-        new Set(
-          ahead
-            .filter((m) => m.assignmentId === a.id && m.status === "confirmed")
-            .map((m) => m.month),
-        ),
-        a,
-      );
-      const amount = priceForMonth(
-        prices.filter((p) => p.planId === a.planId),
-        month,
-      );
-      const paymentRequired = !isFreeMembershipMonth(amount);
-      const computedDeadline = payDeadline({
-        month,
-        startMonth: a.startMonth,
-        joinedOn: a.startsOn,
-        policy: calendar,
-      });
-      const deadline = record?.deadline ?? computedDeadline;
-      return {
-        assignmentId: a.id,
-        userId: a.userId,
-        name: a.name,
-        email: a.email,
-        planName: a.planName,
-        entityIds: coverage
-          .filter((c) => c.planId === a.planId)
-          .map((c) => c.entityId)
-          .sort(),
-        month,
-        periodLabel: periodLabel(month, a),
-        paid: record?.status === "confirmed",
-        paidUntilLabel:
-          until && until !== month ? formatDay(periodLastDay(until, a)) : null,
-        // What THIS period cost, which a later price change must not rewrite.
-        amount,
-        paymentRequired,
-        deadline,
-        deadlineMoved:
-          record?.deadline != null &&
-          record.deadline.getTime() !== computedDeadline.getTime(),
-        deadlineLabel: formatDeadline(deadline, calendar.timeZone),
-        deadlineOn: localDateISO(deadline, calendar.timeZone),
-        dueDates: upcomingDueDates({
-          current: month,
-          schedule: a,
-          recorded: months.filter((m) => m.assignmentId === a.id),
-          policy: calendar,
-        }),
-        overdue: paymentRequired && deadline.getTime() <= Date.now(),
-      };
-    });
-
-    return {
-      month: monthOf(new Date(), calendar.timeZone),
-      timeZone: calendar.timeZone,
-      paidCount: rows.filter((r) => r.paid).length,
-      // Plans an owner has not priced yet. Named rather than counted into a
-      // total, because a missing price is a gap to fix and not a zero.
-      unpriced: rows.filter((r) => r.amount === null).length,
-      rows,
-    };
-  }),
+  monthBoard: organizationManagerProcedure.query(({ ctx }) =>
+    loadMonthBoard(ctx.db),
+  ),
 
   /**
    * A member says they sent the transfer for the month they are being judged on.
@@ -598,6 +806,8 @@ export const monthPaymentProcedures = {
           endMonth: accessAssignment.endMonth,
           periodAnchor: accessAssignment.periodAnchor,
           periodAnchorFrom: accessAssignment.periodAnchorFrom,
+          earlierAnchors: accessAssignment.earlierAnchors,
+          periodWeeks: accessAssignment.periodWeeks,
           assigningEntityId: accessAssignment.assigningEntityId,
           accountUserId: person.accountUserId,
           userId: accessAssignment.personId,
@@ -786,6 +996,8 @@ export const monthPaymentProcedures = {
         endMonth: accessAssignment.endMonth,
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
+        earlierAnchors: accessAssignment.earlierAnchors,
+        periodWeeks: accessAssignment.periodWeeks,
         name: person.name,
         email: person.email,
         planName: accessPlan.name,
@@ -817,7 +1029,7 @@ export const monthPaymentProcedures = {
       )
       .where(eq(membershipMonth.status, "reported"))
       .orderBy(asc(membershipMonth.reportedAt), asc(membershipMonth.month));
-    const { timeZone } = await membershipCalendar(ctx.db);
+    const { timeZone, periodMode } = await membershipCalendar(ctx.db);
     const assignmentIds = [...new Set(rows.map((r) => r.assignmentId))];
     const confirmed = assignmentIds.length
       ? await ctx.db
@@ -856,6 +1068,8 @@ export const monthPaymentProcedures = {
         endMonth,
         periodAnchor,
         periodAnchorFrom,
+        earlierAnchors,
+        periodWeeks,
         version,
         priceMinor,
         currency,
@@ -869,14 +1083,23 @@ export const monthPaymentProcedures = {
         if (r.purchaseId && seen.has(r.purchaseId)) return [];
         if (r.purchaseId) seen.add(r.purchaseId);
         const months = purchaseMonths ?? 1;
-        const period = { startMonth, endMonth, periodAnchor, periodAnchorFrom };
+        const period = {
+          startMonth,
+          endMonth,
+          periodAnchor,
+          periodAnchorFrom,
+          earlierAnchors,
+          periodWeeks,
+        };
         const last = periodsFrom(r.month, period, months).at(-1) ?? r.month;
         const reportedOn = localDateISO(r.reportedAt ?? new Date(), timeZone);
-        const startEditable = canMoveClaimStart({
-          claimFirstMonth: r.month,
-          schedule: period,
-          anyConfirmed: anyConfirmed.has(r.assignmentId),
-        });
+        const startEditable =
+          periodMode === "rolling" &&
+          canMoveClaimStart({
+            claimFirstMonth: r.month,
+            schedule: period,
+            anyConfirmed: anyConfirmed.has(r.assignmentId),
+          });
         const monthly = priceForMonth(
           planPrices.filter((p) => p.planId === planId),
           r.month,
@@ -891,7 +1114,7 @@ export const monthPaymentProcedures = {
                 ? claimStartDay({ cashPaidOn: r.cashPaidOn, reportedOn })
                 : startMonth,
               joinedOn: startsOn,
-              startMin: periodStart(reportedOn, -1),
+              startMin: claimStartMin(reportedOn, periodWeeks),
               startMax: localDateISO(new Date(), timeZone),
               months,
               totalMinor: purchaseTotalMinor ?? priceMinor,
@@ -980,17 +1203,30 @@ export const monthPaymentProcedures = {
         });
       }
       const calendar = await membershipCalendar(ctx.db);
-      const month = requireCurrentPeriod(assignment, calendar.timeZone);
-      const quote = await quotePurchase(
-        ctx.db,
-        assignment,
-        input.months,
-        month,
-      );
+      const now = new Date();
+      const today = localDateISO(now, calendar.timeZone);
+      const owner = isOwner(ctx.orgMembership);
+      if (input.paidOn !== undefined && input.paidOn !== today && !owner) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the owner can record a payment on another day.",
+        });
+      }
+      const paidOn = owner ? input.paidOn : undefined;
+      const first =
+        paidOn === undefined
+          ? requireCurrentPeriod(assignment, calendar.timeZone, now)
+          : await placeRecordedMonths(ctx, assignment, paidOn, {
+              today,
+              mode: calendar.periodMode,
+              note: input.note,
+            });
+      const placed = await loadAssignment(ctx.db, assignment.id);
+      const quote = await quotePurchase(ctx.db, placed, input.months, first);
       if (
         input.totalMinor !== undefined &&
         input.totalMinor !== quote.totalMinor &&
-        !isOwner(ctx.orgMembership)
+        !owner
       ) {
         throw new TRPCError({
           code: "FORBIDDEN",
@@ -1011,7 +1247,7 @@ export const monthPaymentProcedures = {
       }
       const written = await writePurchase(ctx.db, {
         organizationId: ctx.organizationId,
-        assignment,
+        assignment: placed,
         quote,
         totalMinor: input.totalMinor ?? quote.totalMinor,
         status: "confirmed",
@@ -1019,14 +1255,14 @@ export const monthPaymentProcedures = {
           paymentMethodId: input.methodId ?? null,
           cashPaidTo: null,
           cashPaidToName: null,
-          cashPaidOn: null,
+          cashPaidOn: input.paidOn ?? today,
           paymentNote: input.note?.trim() ? input.note.trim() : null,
           proofFileId: null,
         },
         actorId: ctx.session.user.id,
         event: "confirmed",
         timeZone: calendar.timeZone,
-        now: new Date(),
+        now,
       });
       if (written.promote) ctx.afterCommit(written.promote);
       return {
@@ -1222,11 +1458,14 @@ export const monthPaymentProcedures = {
           ),
         )
         .limit(1);
-      const startEditable = canMoveClaimStart({
-        claimFirstMonth,
-        schedule: loaded,
-        anyConfirmed: confirmedRow !== undefined,
-      });
+      const rolling = calendar.periodMode === "rolling";
+      const startEditable =
+        rolling &&
+        canMoveClaimStart({
+          claimFirstMonth,
+          schedule: loaded,
+          anyConfirmed: confirmedRow !== undefined,
+        });
       const defaultStart = startEditable
         ? claimStartDay({ cashPaidOn: held.cashPaidOn, reportedOn })
         : loaded.startMonth;
@@ -1237,8 +1476,9 @@ export const monthPaymentProcedures = {
       ) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message:
-            "The start day only changes with a first payment. Use Payment date on their Membership tab.",
+          message: rolling
+            ? "The start day only changes with a first payment. Use Payment date on their Membership tab."
+            : "This academy charges on the 1st of each month, so the start day stays. Confirm the months instead.",
         });
       }
       const startsOn = input.startsOn ?? defaultStart;
@@ -1259,14 +1499,19 @@ export const monthPaymentProcedures = {
       }
       const moveStart = startEditable && startsOn !== loaded.startMonth;
       if (moveStart) {
-        const problem = claimStartProblem({ startsOn, today, reportedOn });
+        const problem = claimStartProblem({
+          startsOn,
+          today,
+          reportedOn,
+          periodWeeks: loaded.periodWeeks,
+        });
         if (problem) {
           throw new TRPCError({
             code: "BAD_REQUEST",
             message:
               problem === "after_today"
                 ? "Pick today or an earlier day to start."
-                : `Pick a start day from ${formatDay(periodStart(reportedOn, -1))}.`,
+                : `Pick a start day from ${formatDay(claimStartMin(reportedOn, loaded.periodWeeks))}.`,
           });
         }
       }
@@ -1342,29 +1587,7 @@ export const monthPaymentProcedures = {
           .set({ discardedAt: now, discardedBy: ctx.session.user.id })
           .where(eq(membershipPurchase.id, held.purchaseId));
       }
-      if (moveStart) {
-        const clash = locked.some(
-          (a) =>
-            a.id !== loaded.id &&
-            a.planId === loaded.planId &&
-            a.status !== "cancelled" &&
-            periodsOverlap(a, {
-              startMonth: startsOn,
-              endMonth: loaded.endMonth,
-            }),
-        );
-        if (clash) {
-          throw new TRPCError({
-            code: "CONFLICT",
-            message:
-              "They already hold this plan on that day. Pick a later start day.",
-          });
-        }
-        await ctx.db
-          .update(accessAssignment)
-          .set({ startMonth: startsOn, startsOn })
-          .where(eq(accessAssignment.id, loaded.id));
-      }
+      if (moveStart) await moveStartTo(ctx.db, locked, loaded, startsOn);
       const assignment = await loadAssignment(ctx.db, loaded.id);
       const firstMonth = moveStart ? startsOn : claimFirstMonth;
       const quote = await quotePurchase(ctx.db, assignment, months, firstMonth);
@@ -1555,6 +1778,7 @@ export const monthPaymentProcedures = {
             id: accessAssignment.id,
             planId: accessAssignment.planId,
             planName: accessPlan.name,
+            periodWeeks: accessAssignment.periodWeeks,
           })
           .from(accessAssignment)
           .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -1635,6 +1859,7 @@ export const monthPaymentProcedures = {
       return {
         paidUntil: until,
         paidUntilLabel: until ? formatDay(periodLastDay(until, m)) : null,
+        validUntil: until ? periodLastDay(until, m) : null,
         upfront: amount
           ? {
               firstMonth,
@@ -1762,6 +1987,7 @@ export const monthPaymentProcedures = {
             change && next
               ? {
                   planName: next.planName,
+                  periodWeeks: next.periodWeeks,
                   effectiveMonth: change.effectiveMonth,
                   effectiveMonthLabel: formatDay(change.effectiveMonth),
                   amount: priceForMonth(

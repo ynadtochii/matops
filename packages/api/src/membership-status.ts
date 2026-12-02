@@ -1,5 +1,5 @@
 import type { SQL, TenantTx } from "@matops/db";
-import type { MembershipWarning, Money } from "@matops/domain";
+import type { MembershipWarning, Money, PeriodMode } from "@matops/domain";
 import { and, asc, eq, gt, isNull, lte, or, sql } from "@matops/db";
 import {
   accessAssignment,
@@ -13,6 +13,7 @@ import {
   paymentMethod,
 } from "@matops/db/schema";
 import {
+  DEFAULT_PERIOD_MODE,
   isFreeMembershipMonth,
   isJoinPeriod,
   localDateISO,
@@ -44,6 +45,15 @@ export function assignmentAppliesInMonth(month: string | SQL) {
   );
 }
 
+export function paidOnOf(
+  row: { cashPaidOn: string | null; reviewedAt: Date | null } | undefined,
+  timeZone: string,
+): string | null {
+  if (!row) return null;
+  if (row.cashPaidOn) return row.cashPaidOn;
+  return row.reviewedAt ? localDateISO(row.reviewedAt, timeZone) : null;
+}
+
 /** The column default, for the read that runs before a policy row exists. */
 const DEFAULT_MEMBERSHIP_GRACE_DAYS = 7;
 
@@ -67,8 +77,12 @@ interface MembershipStanding {
   endMonth: string | null;
   periodAnchor: string | null;
   periodAnchorFrom: string | null;
+  earlierAnchors: readonly { from: string; anchor: string }[];
+  periodWeeks: number | null;
   nextPaymentOn: string;
   paid: boolean;
+  /** The day the money came in for a paid period (ADR 166). */
+  paidOn: string | null;
   paymentStatus: string;
   version: number;
   paymentRequired: boolean;
@@ -87,19 +101,28 @@ interface MembershipStanding {
  * The organization's own calendar settings, with the fallbacks the owner may
  * never have opened the screen to set (ADR 126).
  */
-export async function membershipCalendar(
-  db: TenantTx,
-): Promise<{ graceDays: number; timeZone: string }> {
+export async function membershipCalendar(db: TenantTx): Promise<{
+  graceDays: number;
+  timeZone: string;
+  periodMode: PeriodMode;
+  periodWeeks: number | null;
+}> {
   const [policy] = await db
     .select({
       graceDays: membershipPolicy.graceDays,
       calendarTimeZone: membershipPolicy.calendarTimeZone,
+      periodMode: membershipPolicy.periodMode,
+      periodWeeks: membershipPolicy.periodWeeks,
     })
     .from(membershipPolicy);
+  const periodMode = policy?.periodMode ?? DEFAULT_PERIOD_MODE;
+  const periodWeeks = policy?.periodWeeks ?? null;
   if (policy?.calendarTimeZone) {
     return {
       graceDays: policy.graceDays,
       timeZone: policy.calendarTimeZone,
+      periodMode,
+      periodWeeks,
     };
   }
   const [home] = await db
@@ -110,6 +133,8 @@ export async function membershipCalendar(
   return {
     graceDays: policy?.graceDays ?? DEFAULT_MEMBERSHIP_GRACE_DAYS,
     timeZone: resolveAcademyTimeZone(home?.timeZone),
+    periodMode,
+    periodWeeks,
   };
 }
 
@@ -163,6 +188,8 @@ export async function membershipStanding(
       endMonth: accessAssignment.endMonth,
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
+      earlierAnchors: accessAssignment.earlierAnchors,
+      periodWeeks: accessAssignment.periodWeeks,
       createdAt: accessAssignment.createdAt,
       startsOn: accessAssignment.startsOn,
       assignedBy: accessAssignment.assignedBy,
@@ -199,6 +226,8 @@ export async function membershipStanding(
       deadline: membershipMonth.deadline,
       reportedAt: membershipMonth.reportedAt,
       cashPaidToName: membershipMonth.cashPaidToName,
+      cashPaidOn: membershipMonth.cashPaidOn,
+      reviewedAt: membershipMonth.reviewedAt,
     })
     .from(membershipMonth)
     .where(
@@ -243,6 +272,7 @@ export async function membershipStanding(
       month,
       startMonth: r.startMonth,
       joinedOn: r.startsOn,
+      periodWeeks: r.periodWeeks,
       policy: calendar,
     };
     const computed = payDeadline(shared);
@@ -268,8 +298,11 @@ export async function membershipStanding(
       endMonth: r.endMonth,
       periodAnchor: r.periodAnchor,
       periodAnchorFrom: r.periodAnchorFrom,
+      earlierAnchors: r.earlierAnchors,
+      periodWeeks: r.periodWeeks,
       nextPaymentOn: periodBoundary(month, r),
       paid,
+      paidOn: paid ? paidOnOf(held, calendar.timeZone) : null,
       paymentStatus,
       version: held?.version ?? 0,
       deadline,

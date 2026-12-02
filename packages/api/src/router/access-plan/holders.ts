@@ -6,6 +6,7 @@ import type { AssignmentStatus } from "@matops/domain";
 import {
   and,
   asc,
+  desc,
   eq,
   eventRole,
   gt,
@@ -28,6 +29,7 @@ import {
   membershipMonthAudit,
   membershipPurchase,
   person,
+  user,
 } from "@matops/db/schema";
 import {
   addDays,
@@ -47,8 +49,10 @@ import {
   periodOf,
   periodsFrom,
   periodsOverlap,
+  periodStartFor,
   runsOrganization,
   upcomingDueDates,
+  withAnchorChange,
 } from "@matops/domain";
 import {
   AccessPlanIdSchema,
@@ -56,6 +60,7 @@ import {
   AssignmentIdSchema,
   BookingReviewSchema,
   ChangePaymentDateSchema,
+  DateHistorySchema,
   MemberAssignmentsSchema,
 } from "@matops/validators";
 
@@ -69,7 +74,12 @@ import {
   membershipCalendar,
   membershipStanding,
 } from "../../membership-status";
-import { ASSIGNMENT_NOT_FOUND, loadAssignment } from "../../month-write";
+import {
+  ASSIGNMENT_NOT_FOUND,
+  dropStaleUnpaidMonths,
+  loadAssignment,
+  withDroppedDueDates,
+} from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
 import { takenMonths } from "../../purchase-write";
 import {
@@ -142,13 +152,18 @@ const PAYMENT_DATE_PROBLEM = {
 
 // A start month that today still falls inside (a CSV import with this
 // month) is joined today, so the new member gets their days to pay from now.
-function joinsToday(startMonth: string, today: string): boolean {
+function joinsToday(
+  startMonth: string,
+  today: string,
+  periodWeeks: number | null,
+): boolean {
   if (startMonth > today) return false;
   const schedule = {
     startMonth,
     endMonth: null,
     periodAnchor: null,
     periodAnchorFrom: null,
+    periodWeeks,
   };
   return periodOf(today, schedule) === startMonth;
 }
@@ -175,11 +190,16 @@ export async function assignOne(
   );
 
   // The gym's own calendar decides which day "today" is, and a new membership's
-  // periods count from the day it starts (ADR 163).
-  const { today } = await currentMonthOf(ctx.db);
-  const startMonth = input.startMonth ?? input.startsOn ?? today;
+  // periods count from the day it starts (ADR 163), or from the 1st of that
+  // month in calendar months (ADR 167).
+  const calendar = await currentMonthOf(ctx.db);
+  const { today, periodMode } = calendar;
+  const periodWeeks = periodMode === "rolling" ? calendar.periodWeeks : null;
+  const startMonth =
+    input.startMonth ?? periodStartFor(input.startsOn ?? today, periodMode);
   const startsOn =
-    input.startsOn ?? (joinsToday(startMonth, today) ? today : startMonth);
+    input.startsOn ??
+    (joinsToday(startMonth, today, periodWeeks) ? today : startMonth);
 
   const periods = await lockAssignmentsOf(
     ctx.db,
@@ -236,6 +256,7 @@ export async function assignOne(
         assigningEntityId: input.assigningEntityId ?? null,
         startMonth,
         startsOn,
+        periodWeeks,
         assignedBy: ctx.session.user.id,
       })
       .returning({ id: accessAssignment.id });
@@ -280,6 +301,8 @@ export async function lockAssignmentsOf(
       endMonth: accessAssignment.endMonth,
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
+      earlierAnchors: accessAssignment.earlierAnchors,
+      periodWeeks: accessAssignment.periodWeeks,
       assigningEntityId: accessAssignment.assigningEntityId,
     })
     .from(accessAssignment)
@@ -623,7 +646,14 @@ export const planHolderProcedures = {
           message: ASSIGNMENT_NOT_FOUND,
         });
       }
-      const { today } = await currentMonthOf(ctx.db);
+      const { today, periodMode } = await currentMonthOf(ctx.db);
+      if (periodMode === "monthly") {
+        throw new TRPCError({
+          code: "CONFLICT",
+          message:
+            "This academy charges on the 1st of each month. Change a due date instead.",
+        });
+      }
       const currentStart = currentPeriod(today, source);
       const taken = await takenMonths(ctx.db, [source.id], today);
       const waiting = await pendingChanges(ctx.db, today);
@@ -675,24 +705,21 @@ export const planHolderProcedures = {
             eq(membershipMonth.month, currentStart),
           ),
         );
+      const anchors = withAnchorChange(source, {
+        from: currentStart,
+        anchor: input.nextPaymentOn,
+      });
+      if (!anchors) throw new Error("today is never before the latest change");
       await ctx.db
         .update(accessAssignment)
-        .set({
-          periodAnchor: input.nextPaymentOn,
-          periodAnchorFrom: currentStart,
-        })
+        .set(anchors)
         .where(eq(accessAssignment.id, source.id));
-      // Unpaid rows after today only carry a moved due date, and their keys
-      // belong to the old schedule.
-      await ctx.db
-        .delete(membershipMonth)
-        .where(
-          and(
-            eq(membershipMonth.assignmentId, source.id),
-            gt(membershipMonth.month, currentStart),
-            eq(membershipMonth.status, "unpaid"),
-          ),
-        );
+      const dropped = await dropStaleUnpaidMonths(
+        ctx.db,
+        source.id,
+        currentStart,
+        { ...source, ...anchors },
+      );
       const status = current?.status ?? "unpaid";
       await ctx.db.insert(membershipMonthAudit).values({
         organizationId: ctx.organizationId,
@@ -701,9 +728,12 @@ export const planHolderProcedures = {
         event: "payment_date_changed",
         beforeStatus: current ? status : null,
         afterStatus: status,
-        reason: input.reason
-          ? `Next payment ${input.nextPaymentOn}: ${input.reason}`
-          : `Next payment ${input.nextPaymentOn}`,
+        reason: withDroppedDueDates(
+          input.reason
+            ? `Next payment ${input.nextPaymentOn}: ${input.reason}`
+            : `Next payment ${input.nextPaymentOn}`,
+          dropped,
+        ),
         priceMinor: current?.priceMinor ?? null,
         currency: current?.currency ?? null,
         deadline: current?.deadline ?? null,
@@ -715,6 +745,37 @@ export const planHolderProcedures = {
         nextPaymentOn: input.nextPaymentOn,
         paymentDayLabel: paymentDayLabel(input.nextPaymentOn),
       };
+    }),
+
+  /** One membership's payment and due date changes, newest first (ADR 166). */
+  dateHistory: organizationManagerProcedure
+    .input(DateHistorySchema)
+    .query(async ({ ctx, input }) => {
+      const found = await loadAssignment(ctx.db, input.assignmentId);
+      return ctx.db
+        .select({
+          id: membershipMonthAudit.id,
+          event: membershipMonthAudit.event,
+          month: membershipMonthAudit.month,
+          deadline: membershipMonthAudit.deadline,
+          reason: membershipMonthAudit.reason,
+          createdAt: membershipMonthAudit.createdAt,
+          actorName: user.name,
+        })
+        .from(membershipMonthAudit)
+        .leftJoin(user, eq(user.id, membershipMonthAudit.actorId))
+        .where(
+          and(
+            eq(membershipMonthAudit.assignmentId, found.id),
+            inArray(membershipMonthAudit.event, [
+              "payment_date_changed",
+              "due_date_changed",
+              "due_date_reset",
+              "claim_adjusted",
+            ]),
+          ),
+        )
+        .orderBy(desc(membershipMonthAudit.createdAt));
     }),
 
   /** Every membership one person holds in this organization. */
@@ -738,6 +799,8 @@ export const planHolderProcedures = {
           endMonth: accessAssignment.endMonth,
           periodAnchor: accessAssignment.periodAnchor,
           periodAnchorFrom: accessAssignment.periodAnchorFrom,
+          earlierAnchors: accessAssignment.earlierAnchors,
+          periodWeeks: accessAssignment.periodWeeks,
           assigningEntityId: accessAssignment.assigningEntityId,
         })
         .from(accessAssignment)
@@ -869,10 +932,13 @@ export const planHolderProcedures = {
             .filter((c) => c.planId === r.planId)
             .map((c) => c.entityId)
             .sort(),
+          periodMode: calendar.periodMode,
+          periodWeeks: r.periodWeeks,
           month: now?.month ?? null,
           monthLabel: now?.periodLabel ?? null,
           paymentDayLabel: paymentDayLabel(paymentDay(r)),
           dueDates,
+          today,
           paymentDateFrom: addDays(today, 1),
           nextPaymentOn: now?.nextPaymentOn ?? null,
           nextPaymentLabel: now ? formatDay(now.nextPaymentOn) : null,
@@ -887,6 +953,8 @@ export const planHolderProcedures = {
           paymentStatus: now?.paymentStatus ?? null,
           version: now?.version ?? 0,
           paid: now?.paid ?? false,
+          paidOn: now?.paidOn ?? null,
+          validUntil: now && until ? periodLastDay(until, r) : null,
           paymentRequired: now?.paymentRequired ?? true,
           amount: now?.amount ?? null,
           appliesNow: now !== undefined,

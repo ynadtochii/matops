@@ -169,6 +169,27 @@
       "when": 1794824837443,
       "tag": "0023_visitor_more",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796051500208,
+      "tag": "0024_earlier_anchors",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796054917428,
+      "tag": "0025_period_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796209694688,
+      "tag": "0026_period_weeks",
+      "breakpoints": true
     }
   ]
 }

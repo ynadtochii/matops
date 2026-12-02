@@ -56,7 +56,15 @@ interface DeadlineInput {
   startMonth: MonthKey;
   /** The day they joined, `access_assignment.starts_on`. */
   joinedOn?: string | null;
+  periodWeeks?: number | null;
   policy: MembershipPolicy;
+}
+
+export function graceDaysFor(
+  graceDays: number,
+  periodWeeks?: number | null,
+): number {
+  return periodWeeks ? Math.min(graceDays, 7 * periodWeeks - 1) : graceDays;
 }
 
 /**
@@ -69,13 +77,15 @@ interface DeadlineInput {
  * daylight-saving change moves the wall clock, not the boundary.
  */
 export function payDeadline(input: DeadlineInput): Date {
-  const { month, startMonth, joinedOn, policy } = input;
+  const { month, startMonth, joinedOn, periodWeeks, policy } = input;
   const join = isJoinPeriod(month, {
     startMonth,
     startsOn: joinedOn ?? null,
   });
   const from = join && joinedOn ? joinedOn : month;
-  const days = join ? JOIN_GRACE_DAYS : policy.graceDays;
+  const days = join
+    ? JOIN_GRACE_DAYS
+    : graceDaysFor(policy.graceDays, periodWeeks);
   return instantFromLocalDate(addDays(from, days), 0, policy.timeZone);
 }
 
@@ -195,6 +205,7 @@ export function upcomingDueDates(input: {
       month,
       startMonth: schedule.startMonth,
       joinedOn: schedule.startsOn,
+      periodWeeks: schedule.periodWeeks,
       policy,
     });
     const deadline = record?.deadline ?? computed;

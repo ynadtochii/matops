@@ -2,7 +2,17 @@ import { TRPCError } from "@trpc/server";
 
 import type { DbExec, TenantTx } from "@matops/db";
 import type { PeriodSchedule } from "@matops/domain";
-import { and, eq, gt, gte, isNull, lt, sql, withScope } from "@matops/db";
+import {
+  and,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  sql,
+  withScope,
+} from "@matops/db";
 import {
   accessAssignment,
   accessPlanEntity,
@@ -46,6 +56,8 @@ export async function loadAssignment(db: TenantTx, id: string) {
       endMonth: accessAssignment.endMonth,
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
+      earlierAnchors: accessAssignment.earlierAnchors,
+      periodWeeks: accessAssignment.periodWeeks,
       assigningEntityId: accessAssignment.assigningEntityId,
     })
     .from(accessAssignment)
@@ -70,6 +82,48 @@ export function requireCurrentPeriod(
     });
   }
   return month;
+}
+
+// Unpaid rows only carry a moved due date, so only rows whose key left the
+// schedule go; the rest keep their due date.
+export async function dropStaleUnpaidMonths(
+  db: TenantTx,
+  assignmentId: string,
+  from: string,
+  schedule: PeriodSchedule,
+): Promise<string[]> {
+  const unpaid = await db
+    .select({ month: membershipMonth.month })
+    .from(membershipMonth)
+    .where(
+      and(
+        eq(membershipMonth.assignmentId, assignmentId),
+        gte(membershipMonth.month, from),
+        eq(membershipMonth.status, "unpaid"),
+      ),
+    );
+  const stale = unpaid
+    .map((row) => row.month)
+    .filter((month) => !isPeriodStart(month, schedule))
+    .sort();
+  if (stale.length > 0) {
+    await db
+      .delete(membershipMonth)
+      .where(
+        and(
+          eq(membershipMonth.assignmentId, assignmentId),
+          inArray(membershipMonth.month, stale),
+          eq(membershipMonth.status, "unpaid"),
+        ),
+      );
+  }
+  return stale;
+}
+
+export function withDroppedDueDates(reason: string, dropped: string[]): string {
+  return dropped.length > 0
+    ? `${reason}. Due date dropped for ${dropped.join(", ")}`
+    : reason;
 }
 
 export async function lockMembershipMonth(
@@ -140,6 +194,7 @@ export async function monthEvidence(
       month,
       startMonth: assignment.startMonth,
       joinedOn: assignment.startsOn,
+      periodWeeks: assignment.periodWeeks,
       policy: calendar,
     }),
     calendarTimeZone: calendar.timeZone,

@@ -1,9 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { addDays, formatDay, paymentDayLabel } from "@matops/domain";
+import {
+  addDays,
+  formatDay,
+  localDateISO,
+  paymentDayLabel,
+  paysLabel,
+} from "@matops/domain";
 import { Button } from "@matops/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@matops/ui/dialog";
 import { FieldError } from "@matops/ui/field";
@@ -14,6 +20,7 @@ import { Textarea } from "@matops/ui/textarea";
 import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
+import { useEntity } from "./entity";
 
 const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
 
@@ -56,6 +63,7 @@ export function PaymentDateDialog({
     month: string;
     nextPaymentOn: string;
     paymentDateFrom: string;
+    periodWeeks: number | null;
   };
   onOpenChange: (open: boolean) => void;
 }) {
@@ -68,7 +76,11 @@ export function PaymentDateDialog({
     trpc.accessPlan.changePaymentDate.mutationOptions({
       onSuccess: async (done) => {
         await queryClient.invalidateQueries(trpc.accessPlan.pathFilter());
-        toast.success(`They now pay on ${done.paymentDayLabel}`);
+        toast.success(
+          held.periodWeeks
+            ? `They now pay ${paysLabel(done.paymentDayLabel, held.periodWeeks)} from ${formatDay(done.nextPaymentOn)}`
+            : `They now pay on ${done.paymentDayLabel}`,
+        );
         onOpenChange(false);
       },
       onError: (e) => setError(e.message || "Couldn't change the date."),
@@ -112,8 +124,8 @@ export function PaymentDateDialog({
           {valid && (
             <p className="bg-surface-1 rounded-md p-3 text-sm">
               This period runs {formatDay(held.month)} to{" "}
-              {formatDay(addDays(date, -1))}. From {formatDay(date)} they pay on{" "}
-              {paymentDayLabel(date)} of each month.
+              {formatDay(addDays(date, -1))}. From {formatDay(date)} they pay{" "}
+              {paysLabel(paymentDayLabel(date), held.periodWeeks)}.
             </p>
           )}
           <ReasonField
@@ -267,5 +279,49 @@ export function DueDateDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function changeText(
+  event: string,
+  deadline: Date | null,
+  timeZone: string,
+): string {
+  switch (event) {
+    case "payment_date_changed":
+      return "changed the payment date";
+    case "due_date_changed":
+      return deadline
+        ? `changed the due date to ${formatDay(localDateISO(deadline, timeZone))}`
+        : "changed the due date";
+    case "due_date_reset":
+      return "reset the due date";
+    default:
+      return "adjusted a payment";
+  }
+}
+
+export function DateChanges({ assignmentId }: { assignmentId: string }) {
+  const trpc = useTRPC();
+  const timeZone = useEntity().timeZone ?? "UTC";
+  const history = useQuery(
+    trpc.accessPlan.dateHistory.queryOptions({ assignmentId }),
+  );
+  if (!history.data?.length) return null;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium">Date changes</span>
+      <ul className="text-muted-foreground flex flex-col gap-1 text-xs">
+        {history.data.map((c) => (
+          <li key={c.id}>
+            {formatDay(localDateISO(c.createdAt, timeZone))} ·{" "}
+            {c.actorName ?? "Someone"} ·{" "}
+            {changeText(c.event, c.deadline, timeZone)}
+            {c.reason ? ` · ${c.reason}` : ""}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

@@ -4,10 +4,13 @@ import {
   isValidTimeZone,
   MAX_DISCOUNT_PERCENT,
   MAX_PAYMENT_METHODS,
+  MAX_PERIOD_WEEKS,
   MAX_UPFRONT_MONTHS,
   MIN_DISCOUNT_FROM_MONTHS,
+  MIN_PERIOD_WEEKS,
   PAYMENT_METHOD_KINDS,
   paymentMethodNeedsDetails,
+  PERIOD_MODES,
 } from "@matops/domain";
 
 import {
@@ -250,6 +253,7 @@ export const RecordPurchaseSchema = z.object({
   totalMinor: PriceMinorSchema.optional(),
   methodId: z.uuid().optional(),
   note: blockText(0, 500).optional(),
+  paidOn: z.iso.date().optional(),
 });
 
 export const ConfirmClaimSchema = z.object({
@@ -283,6 +287,14 @@ export const MembershipPolicySchema = z.object({
       lineText(1, 64).refine(isValidTimeZone, "Pick a zone from the list"),
       z.null(),
     ])
+    .optional(),
+  periodMode: z.enum(PERIOD_MODES).optional(),
+  periodWeeks: z
+    .number()
+    .int()
+    .min(MIN_PERIOD_WEEKS)
+    .max(MAX_PERIOD_WEEKS)
+    .nullable()
     .optional(),
 });
 
@@ -325,6 +337,10 @@ export const ChoosePlanSchema = z.object({ planId: z.uuid() });
 export const MembershipMonthRefSchema = z.object({
   assignmentId: z.uuid(),
   month: PeriodSchema,
+});
+
+export const DateHistorySchema = z.object({
+  assignmentId: z.uuid(),
 });
 
 export const ChangePaymentDateSchema = z.object({
