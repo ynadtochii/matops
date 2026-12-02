@@ -15,10 +15,12 @@ import {
   isNull,
   listMembersOf,
   lt,
+  ne,
   sql,
   withScope,
 } from "@matops/db";
 import {
+  cardPayment,
   classInstance,
   classParticipation,
   entityMembership,
@@ -54,6 +56,10 @@ import {
   studentRosterOf,
   nameByUser as userNames,
 } from "../members";
+import {
+  bookingsNeedingReview,
+  loadRosterStanding,
+} from "../membership-access";
 import {
   branchManagerProcedure,
   organizationMemberIdentityProcedure,
@@ -211,18 +217,54 @@ async function readBranchNavigationCounts(
   );
 }
 
-async function readOrganizationClaimCount(
+async function readPaymentsToCheckCount(
   organizationId: string,
+  entityId: string,
   baseDb: DbExec,
 ) {
   return withScope(
-    { organizationId },
+    { organizationId, entityId },
     async (db) => {
-      const [row] = await db
+      const now = new Date();
+      const [claims] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(membershipMonth)
         .where(eq(membershipMonth.status, "reported"));
-      return row?.count ?? 0;
+      const [card] = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(cardPayment)
+        .where(
+          and(
+            ne(cardPayment.outcome, "confirmed"),
+            isNull(cardPayment.dismissedAt),
+          ),
+        );
+      const active = (
+        await studentRosterOf({ academyId: entityId, db })
+      ).filter((m) => m.status === "active");
+      const standing = await loadRosterStanding(db, {
+        entityId,
+        people: active.map((m) => ({
+          userId: m.userId,
+          status: m.status,
+          role: m.role,
+        })),
+        now,
+      });
+      const uncovered = active.filter(
+        (m) => !standing.get(m.userId)?.covered,
+      ).length;
+      const review = await bookingsNeedingReview(db, {
+        entityId,
+        now,
+        limit: 50,
+      });
+      return (
+        (claims?.count ?? 0) +
+        Math.min(card?.count ?? 0, 50) +
+        uncovered +
+        review.length
+      );
     },
     baseDb,
   );
@@ -311,9 +353,6 @@ export const statsRouter = {
       }
 
       const runsGym = runsOrganization(ctx.orgMembership);
-      const claims = runsGym
-        ? await readOrganizationClaimCount(ctx.organizationId, ctx.baseDb)
-        : null;
       const branch = input.branchId
         ? await getEntityInOrganization(
             input.branchId,
@@ -356,15 +395,19 @@ export const statsRouter = {
           : null;
       const staff = membership ? isStaff(membership) : false;
       const manager = membership ? runsBranch(membership) : false;
+      const toCheck =
+        counts && runsGym && manager && branch?.membershipEnforcedAt != null
+          ? await readPaymentsToCheckCount(
+              ctx.organizationId,
+              branch.id,
+              ctx.baseDb,
+            )
+          : 0;
       return {
         counts: {
-          memberships:
-            claims !== null
-              ? navigationCount(claims)
-              : unavailableNavigationCount,
           roster:
             counts && staff
-              ? navigationCount(counts.roster)
+              ? navigationCount(counts.roster + toCheck)
               : unavailableNavigationCount,
           coaches:
             counts && manager

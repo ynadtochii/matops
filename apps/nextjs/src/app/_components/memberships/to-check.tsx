@@ -1,6 +1,5 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,64 +15,47 @@ import { dateFmt } from "~/lib/format";
 import { useTRPC } from "~/trpc/react";
 import { Eyebrow, LIST, SectionHeading } from "../primitives";
 import { SkeletonRows } from "../skeletons";
-import { EmptyState, ErrorState } from "../states";
+import { ErrorState } from "../states";
 import { ConfirmClaimDialog } from "./confirm-claim";
 
-export function useToCheckCount() {
+export function useToCheckCount(enabled: boolean) {
   const trpc = useTRPC();
-  const card = useQuery(trpc.cardPayment.toReview.queryOptions());
-  const claims = useQuery(trpc.accessPlan.claims.queryOptions());
-  const uncovered = useQuery(trpc.accessPlan.uncovered.queryOptions());
-  const review = useQuery(
-    trpc.accessPlan.bookingsToReview.queryOptions({ limit: 50 }),
-  );
-  const money = (card.data?.length ?? 0) + (claims.data?.length ?? 0);
-  const access =
-    (uncovered.data?.total ?? 0) + (review.data?.items.length ?? 0);
+  const card = useQuery({
+    ...trpc.cardPayment.toReview.queryOptions(),
+    enabled,
+  });
+  const claims = useQuery({
+    ...trpc.accessPlan.claims.queryOptions(),
+    enabled,
+  });
+  const uncovered = useQuery({
+    ...trpc.accessPlan.uncovered.queryOptions(),
+    enabled,
+  });
+  const review = useQuery({
+    ...trpc.accessPlan.bookingsToReview.queryOptions({ limit: 50 }),
+    enabled,
+  });
   return {
-    money,
-    access,
-    moneyLoaded: card.isSuccess && claims.isSuccess,
-    accessLoaded: uncovered.isSuccess && review.isSuccess,
+    count:
+      (card.data?.length ?? 0) +
+      (claims.data?.length ?? 0) +
+      (uncovered.data?.total ?? 0) +
+      (review.data?.items.length ?? 0),
+    loaded: ![card, claims, uncovered, review].some((q) => q.isPending),
   };
 }
 
-export function ToCheckTab() {
-  const { money, access, moneyLoaded, accessLoaded } = useToCheckCount();
-  const showMoney = !moneyLoaded || money > 0;
-  const showAccess = !accessLoaded || access > 0;
-
-  if (!showMoney && !showAccess) {
-    return (
-      <EmptyState title="Nothing to check.">
-        Payments to confirm and students who need a plan show up here.
-      </EmptyState>
-    );
-  }
-
-  return (
-    <div className="flex min-w-0 flex-col gap-10">
-      {showMoney && (
-        <Group title="Money">
-          <ClaimsWaiting />
-          <CardPaymentsToCheck />
-        </Group>
-      )}
-      {showAccess && (
-        <Group title="Access">
-          <UncoveredQueue />
-          <BookingAccessQueue />
-        </Group>
-      )}
-    </div>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
+export function PaymentsToCheck() {
+  const { count, loaded } = useToCheckCount(true);
+  if (loaded && count === 0) return null;
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <Eyebrow>{title}</Eyebrow>
-      {children}
+      <Eyebrow>Payments to check</Eyebrow>
+      <ClaimsWaiting />
+      <CardPaymentsToCheck />
+      <UncoveredQueue />
+      <BookingAccessQueue />
     </div>
   );
 }
@@ -330,6 +312,7 @@ function BookingAccessQueue() {
         onRetry={() => void review.refetch()}
       />
     );
+  if (review.data.items.length === 0) return null;
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <SectionHeading count={review.data.items.length}>
@@ -338,49 +321,47 @@ function BookingAccessQueue() {
       <p className="text-muted-foreground -mt-2 text-sm">
         These people have booked a class their membership no longer covers.
       </p>
-      {review.data.items.length > 0 && (
-        <ul className={LIST}>
-          {review.data.items.map((booking) => (
-            <li
-              key={booking.participationId}
-              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-foreground text-sm font-medium">
-                  {booking.name}
-                </span>
-                <span className="text-muted-foreground text-sm wrap-anywhere tabular-nums">
-                  {booking.title} · {booking.entityName} ·{" "}
-                  {dateFmt.format(new Date(booking.startsAt))}
-                </span>
-                <span className="text-foreground-secondary text-sm">
-                  {booking.reason === "payment-declined"
-                    ? "Payment declined. Owner approval is required."
-                    : booking.reason === "suspended"
-                      ? "Branch access is paused."
-                      : booking.reason === "membership-inactive"
-                        ? "Membership is paused or ended."
-                        : "No active membership covers this branch."}
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-4">
-                <Link
-                  href={entityHref(
-                    booking.entityId,
-                    `/class/${booking.classId}?accessPerson=${encodeURIComponent(booking.name)}&accessReason=${booking.reason}`,
-                  )}
-                  className={cn(
-                    "text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center rounded-sm text-sm underline-offset-4 transition-colors hover:underline motion-reduce:transition-none sm:min-h-8",
-                    FOCUS_RING,
-                  )}
-                >
-                  Open roster
-                </Link>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className={LIST}>
+        {review.data.items.map((booking) => (
+          <li
+            key={booking.participationId}
+            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+          >
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-foreground text-sm font-medium">
+                {booking.name}
+              </span>
+              <span className="text-muted-foreground text-sm wrap-anywhere tabular-nums">
+                {booking.title} · {booking.entityName} ·{" "}
+                {dateFmt.format(new Date(booking.startsAt))}
+              </span>
+              <span className="text-foreground-secondary text-sm">
+                {booking.reason === "payment-declined"
+                  ? "Payment declined. Owner approval is required."
+                  : booking.reason === "suspended"
+                    ? "Branch access is paused."
+                    : booking.reason === "membership-inactive"
+                      ? "Membership is paused or ended."
+                      : "No active membership covers this branch."}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-4">
+              <Link
+                href={entityHref(
+                  booking.entityId,
+                  `/class/${booking.classId}?accessPerson=${encodeURIComponent(booking.name)}&accessReason=${booking.reason}`,
+                )}
+                className={cn(
+                  "text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center rounded-sm text-sm underline-offset-4 transition-colors hover:underline motion-reduce:transition-none sm:min-h-8",
+                  FOCUS_RING,
+                )}
+              >
+                Open roster
+              </Link>
+            </div>
+          </li>
+        ))}
+      </ul>
       {review.data.more && (
         <p className="text-muted-foreground text-sm">
           Showing the first 50. Fix these to see the rest.

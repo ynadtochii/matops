@@ -40,7 +40,7 @@ export function SettingsScreen() {
                 title={academy.membershipEnforced ? "On" : "Off"}
                 description={
                   owner
-                    ? "Membership payments, ways to pay, card payments and days to pay are in Memberships, under Setup."
+                    ? "Membership payments, ways to pay, card payments and days to pay are in Plans, under Setup."
                     : "Only the owner changes payment settings."
                 }
               >
