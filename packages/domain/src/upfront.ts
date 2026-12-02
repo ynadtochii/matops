@@ -4,8 +4,10 @@ import type { PeriodMode, PeriodSchedule } from "./membership-period";
 import {
   nextPeriod,
   periodOf,
+  periodsLabel,
   periodStart,
   periodStartFor,
+  perPeriodLabel,
 } from "./membership-period";
 import { formatMoney } from "./payments";
 
@@ -128,12 +130,16 @@ export function discountProblem(
   return null;
 }
 
-export function upfrontRuleLabel(rule: UpfrontRule, currency: string): string {
+export function upfrontRuleLabel(
+  rule: UpfrontRule,
+  currency: string,
+  weeks?: number | null,
+): string {
   const off =
     rule.percent !== null
       ? `${rule.percent}% off`
-      : `${formatMoney(rule.monthMinor ?? 0, currency)} a month`;
-  return `From ${rule.fromMonths} months: ${off}`;
+      : `${formatMoney(rule.monthMinor ?? 0, currency)} ${perPeriodLabel(weeks)}`;
+  return `From ${periodsLabel(rule.fromMonths, weeks)}: ${off}`;
 }
 
 export type PaidOnProblem = "after_today" | "too_early";

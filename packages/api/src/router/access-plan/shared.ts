@@ -92,6 +92,7 @@ export async function currentMonthOf(db: TenantTx): Promise<{
   today: string;
   timeZone: string;
   periodMode: PeriodMode;
+  periodWeeks: number | null;
 }> {
   const calendar = await membershipCalendar(db);
   const now = new Date();
@@ -102,6 +103,7 @@ export async function currentMonthOf(db: TenantTx): Promise<{
     today: localDateISO(now, calendar.timeZone),
     timeZone: calendar.timeZone,
     periodMode: calendar.periodMode,
+    periodWeeks: calendar.periodWeeks,
   };
 }
 

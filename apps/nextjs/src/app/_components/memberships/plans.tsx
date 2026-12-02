@@ -13,6 +13,9 @@ import {
   formatMonth,
   MAX_UPFRONT_MONTHS,
   nextMonth,
+  periodNoun,
+  periodsLabel,
+  perPeriodLabel,
   upfrontRuleLabel,
   upfrontTotal,
 } from "@matops/domain";
@@ -229,7 +232,10 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
             {priced ? (
               <span className="text-md tabular-nums">
                 {formatMoney(plan.priceMinor ?? 0, plan.currency ?? "EUR")}
-                <span className="text-muted-foreground text-sm"> a month</span>
+                <span className="text-muted-foreground text-sm">
+                  {" "}
+                  {perPeriodLabel(plan.periodWeeks)}
+                </span>
               </span>
             ) : (
               <span className="text-warning text-sm">No price yet</span>
@@ -361,8 +367,12 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
               <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span>
                   {plan.discount
-                    ? upfrontRuleLabel(plan.discount, plan.currency ?? "EUR")
-                    : "Same price for every month"}
+                    ? upfrontRuleLabel(
+                        plan.discount,
+                        plan.currency ?? "EUR",
+                        plan.periodWeeks,
+                      )
+                    : `Same price for every ${periodNoun(plan.periodWeeks)}`}
                 </span>
                 {owner && (
                   <Button
@@ -423,14 +433,16 @@ function discountError(
   draft: DiscountDraft,
   monthly: number | null,
   currency: string,
+  weeks: number | null,
 ): string | null {
   const problem = draft.rule
     ? discountProblem(draft.rule, monthly)
     : "pick_one";
   if (!problem) return null;
+  const noun = periodNoun(weeks);
   return problem === "no_saving" && monthly !== null
-    ? `The price per month must be lower than ${formatMoney(monthly, currency)}.`
-    : `Use 2 to ${MAX_UPFRONT_MONTHS} months, and a percent from 1 to 90 or a price per month.`;
+    ? `The price per ${noun} must be lower than ${formatMoney(monthly, currency)}.`
+    : `Use 2 to ${MAX_UPFRONT_MONTHS} ${noun}s, and a percent from 1 to 90 or a price per ${noun}.`;
 }
 
 function DiscountFields({
@@ -438,12 +450,15 @@ function DiscountFields({
   draft,
   monthly,
   currency,
+  weeks,
 }: {
   idPrefix: string;
   draft: DiscountDraft;
   monthly: number | null;
   currency: string;
+  weeks: number | null;
 }) {
+  const noun = periodNoun(weeks);
   const { rule } = draft;
   const example =
     rule && monthly !== null && !discountProblem(rule, monthly)
@@ -461,7 +476,7 @@ function DiscountFields({
             value={draft.from}
             onChange={(e) => draft.setFrom(e.target.value)}
           />
-          <span className="text-sm">months</span>
+          <span className="text-sm">{noun}s</span>
         </div>
       </div>
       <fieldset className="flex flex-col gap-2">
@@ -470,7 +485,7 @@ function DiscountFields({
           {(
             [
               ["percent", "Percent off"],
-              ["month", "Price per month"],
+              ["month", `Price per ${noun}`],
             ] as const
           ).map(([id, label]) => (
             <Button
@@ -491,7 +506,7 @@ function DiscountFields({
         <div className="flex items-center gap-2">
           <Input
             aria-label={
-              draft.kind === "percent" ? "Percent off" : "Price per month"
+              draft.kind === "percent" ? "Percent off" : `Price per ${noun}`
             }
             inputMode="decimal"
             className="w-28"
@@ -500,13 +515,15 @@ function DiscountFields({
             onChange={(e) => draft.setValue(e.target.value)}
           />
           <span className="text-sm">
-            {draft.kind === "percent" ? "% off" : `${currency} a month`}
+            {draft.kind === "percent"
+              ? "% off"
+              : `${currency} ${perPeriodLabel(weeks)}`}
           </span>
         </div>
       </fieldset>
       {example && rule && (
         <p className="bg-surface-1 rounded-md p-3 text-sm">
-          {rule.fromMonths} months cost{" "}
+          {periodsLabel(rule.fromMonths, weeks)} cost{" "}
           <span className="font-semibold tabular-nums">
             {formatMoney(example.totalMinor, currency)}
           </span>{" "}
@@ -549,14 +566,21 @@ function DiscountDialog({
       <DialogContent>
         <DialogTitle>Pay ahead for {plan.name}</DialogTitle>
         <p className="text-muted-foreground text-sm">
-          Students and staff can pay up to {MAX_UPFRONT_MONTHS} months at once.
-          From the number of months you set, each month costs less.
+          Students and staff can pay up to {MAX_UPFRONT_MONTHS}{" "}
+          {periodNoun(plan.periodWeeks)}s at once. From the number of{" "}
+          {periodNoun(plan.periodWeeks)}s you set, each{" "}
+          {periodNoun(plan.periodWeeks)} costs less.
         </p>
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
-            const problem = discountError(draft, monthly, currency);
+            const problem = discountError(
+              draft,
+              monthly,
+              currency,
+              plan.periodWeeks,
+            );
             setError(problem);
             if (problem || !draft.rule) return;
             save.mutate({ planId: plan.id, rule: draft.rule });
@@ -567,6 +591,7 @@ function DiscountDialog({
             draft={draft}
             monthly={monthly}
             currency={currency}
+            weeks={plan.periodWeeks}
           />
           {error && <FieldError>{error}</FieldError>}
           <div className="flex flex-wrap justify-end gap-2">
@@ -788,9 +813,10 @@ function PriceDialog({
               plan.discount.monthMinor && (
               <p className="text-warning text-sm">
                 Pay ahead costs{" "}
-                {formatMoney(plan.discount.monthMinor, currency)} a month, which
-                is not lower than this price. Students then pay the normal
-                price. Change the discount too.
+                {formatMoney(plan.discount.monthMinor, currency)}{" "}
+                {perPeriodLabel(plan.periodWeeks)}, which is not lower than this
+                price. Students then pay the normal price. Change the discount
+                too.
               </p>
             )}
           {error && <FieldError>{error}</FieldError>}
@@ -956,6 +982,8 @@ export function NewPlanDialog({
   const queryClient = useQueryClient();
   const { entities, role } = useOrganization();
   const owner = role === "owner";
+  const weeks =
+    useQuery(trpc.accessPlan.policy.queryOptions()).data?.periodWeeks ?? null;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
@@ -1003,7 +1031,7 @@ export function NewPlanDialog({
             const typed = price.trim();
             const withDiscount = owner && discounted && monthly !== null;
             const problem = withDiscount
-              ? discountError(draft, monthly, currency)
+              ? discountError(draft, monthly, currency, weeks)
               : null;
             setDiscountProblemText(problem);
             if (problem) return;
@@ -1056,7 +1084,7 @@ export function NewPlanDialog({
           </div>
           <div className="flex gap-3">
             <div className="flex flex-1 flex-col gap-2">
-              <Label htmlFor="plan-price">Price a month</Label>
+              <Label htmlFor="plan-price">Price {perPeriodLabel(weeks)}</Label>
               <Input
                 id="plan-price"
                 value={price}
@@ -1092,7 +1120,7 @@ export function NewPlanDialog({
                 />
                 <span className="flex flex-col gap-0.5">
                   <span className="font-medium">
-                    Cheaper when paying several months
+                    Cheaper when paying several {periodNoun(weeks)}s
                   </span>
                   <span className="text-muted-foreground">
                     {monthly === null
@@ -1107,6 +1135,7 @@ export function NewPlanDialog({
                   draft={draft}
                   monthly={monthly}
                   currency={currency}
+                  weeks={weeks}
                 />
               )}
               {discounted && discountProblemText && (

@@ -69,3 +69,4 @@ Parent: #34. Each slice is its own PR, stacked on the one before it; none are me
 - 2026-12-02: epic file made from the conversation. ADR 166 and 167 built on `dev`, not committed, tests not run.
 - 2026-12-02: all nine open questions answered with the recommended answers. ADR 168 written as proposed. Status set to ready to slice.
 - 2026-12-02: sliced into #35, #36, #37 under epic #34. Run as stacked PRs, not merged.
+- 2026-12-02: #36 built on `epic/membership-rework-2` (ADR 168 accepted). Migration `0026_period_weeks` not applied anywhere. Tests written, not run.

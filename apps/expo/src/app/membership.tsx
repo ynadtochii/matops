@@ -14,6 +14,9 @@ import {
   formatDay,
   formatMoney,
   paymentMethodUsesReference,
+  paysLabel,
+  periodsLabel,
+  perPeriodLabel,
   upfrontHint,
   upfrontTotal,
 } from "@matops/domain";
@@ -182,7 +185,7 @@ export default function MembershipScreen() {
                       ? `Valid until ${formatDay(settled.validUntil)}.`
                       : null,
                     `Next payment due ${formatDay(settled.nextPaymentOn)}.`,
-                    `You pay on ${settled.paymentDayLabel} of each month.`,
+                    `You pay ${paysLabel(settled.paymentDayLabel, settled.periodWeeks)}.`,
                   ]
                     .filter(Boolean)
                     .join(" ")
@@ -230,6 +233,7 @@ export default function MembershipScreen() {
       body = (
         <PlanPicker
           plans={options.data.plans}
+          periodWeeks={options.data.periodWeeks}
           current={payingFor?.planName ?? null}
           onDone={() => setPicking(false)}
         />
@@ -255,10 +259,12 @@ export default function MembershipScreen() {
 
 function PlanPicker({
   plans,
+  periodWeeks,
   current,
   onDone,
 }: {
   plans: Options["plans"];
+  periodWeeks: number | null;
   current: string | null;
   onDone: () => void;
 }) {
@@ -300,7 +306,7 @@ function PlanPicker({
               </Txt>
               {plan.amount ? (
                 <Txt size={17} tabular>
-                  {`${formatMoney(plan.amount.priceMinor, plan.amount.currency)} a month`}
+                  {`${formatMoney(plan.amount.priceMinor, plan.amount.currency)} ${perPeriodLabel(periodWeeks)}`}
                 </Txt>
               ) : null}
             </View>
@@ -339,6 +345,7 @@ function PayStep({
 }) {
   const t = useTheme();
   const upfront = membership.upfront;
+  const weeks = membership.periodWeeks;
   const [months, setMonths] = useState(1);
   const quote = upfront
     ? upfrontTotal(upfront.monthlyMinor, upfront.rule, months)
@@ -407,14 +414,16 @@ function PayStep({
             }}
           >
             <Txt size={15} weight={500}>
-              Months to pay
+              {weeks ? "Periods to pay" : "Months to pay"}
             </Txt>
             <View
               style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
             >
               <Button
                 label="−"
-                accessibilityLabel="One month less"
+                accessibilityLabel={
+                  weeks ? "One period less" : "One month less"
+                }
                 variant="outline"
                 disabled={months <= 1}
                 onPress={() => setMonths(months - 1)}
@@ -429,7 +438,9 @@ function PayStep({
               </Txt>
               <Button
                 label="+"
-                accessibilityLabel="One month more"
+                accessibilityLabel={
+                  weeks ? "One period more" : "One month more"
+                }
                 variant="outline"
                 disabled={months >= upfront.maxMonths}
                 onPress={() => {
@@ -450,8 +461,8 @@ function PayStep({
           {hint ? (
             <Muted>
               {hint.percent !== null
-                ? `Pay ${hint.fromMonths} months or more to save ${hint.percent}%.`
-                : `Pay ${hint.fromMonths} months or more for ${formatMoney(hint.monthMinor ?? 0, upfront.currency)} a month.`}
+                ? `Pay ${periodsLabel(hint.fromMonths, weeks)} or more to save ${hint.percent}%.`
+                : `Pay ${periodsLabel(hint.fromMonths, weeks)} or more for ${formatMoney(hint.monthMinor ?? 0, upfront.currency)} ${perPeriodLabel(weeks)}.`}
             </Muted>
           ) : null}
         </Card>

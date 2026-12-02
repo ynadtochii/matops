@@ -57,6 +57,7 @@ export async function loadAssignment(db: TenantTx, id: string) {
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
       earlierAnchors: accessAssignment.earlierAnchors,
+      periodWeeks: accessAssignment.periodWeeks,
       assigningEntityId: accessAssignment.assigningEntityId,
     })
     .from(accessAssignment)
@@ -193,6 +194,7 @@ export async function monthEvidence(
       month,
       startMonth: assignment.startMonth,
       joinedOn: assignment.startsOn,
+      periodWeeks: assignment.periodWeeks,
       policy: calendar,
     }),
     calendarTimeZone: calendar.timeZone,

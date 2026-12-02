@@ -1,4 +1,5 @@
 import type { TRPCRouterRecord } from "@trpc/server";
+import { TRPCError } from "@trpc/server";
 
 import { and, eq, isNull } from "@matops/db";
 import { entity, membershipPolicy } from "@matops/db/schema";
@@ -28,6 +29,7 @@ export const membershipPolicyProcedures = {
         graceDays: membershipPolicy.graceDays,
         calendarTimeZone: membershipPolicy.calendarTimeZone,
         periodMode: membershipPolicy.periodMode,
+        periodWeeks: membershipPolicy.periodWeeks,
       })
       .from(membershipPolicy);
     const [home] = await ctx.db
@@ -41,6 +43,7 @@ export const membershipPolicyProcedures = {
       graceDays: row?.graceDays ?? DEFAULT_MEMBERSHIP_GRACE_DAYS,
       calendarTimeZone: row?.calendarTimeZone ?? null,
       periodMode: row?.periodMode ?? DEFAULT_PERIOD_MODE,
+      periodWeeks: row?.periodWeeks ?? null,
       suggested,
       effective: row?.calendarTimeZone ?? suggested,
     };
@@ -56,10 +59,31 @@ export const membershipPolicyProcedures = {
   setPolicy: organizationOwnerProcedure
     .input(MembershipPolicySchema)
     .mutation(async ({ ctx, input }) => {
+      const [stored] = await ctx.db
+        .select({
+          periodMode: membershipPolicy.periodMode,
+          periodWeeks: membershipPolicy.periodWeeks,
+        })
+        .from(membershipPolicy);
+      const periodMode =
+        input.periodMode ?? stored?.periodMode ?? DEFAULT_PERIOD_MODE;
+      const periodWeeks =
+        input.periodWeeks !== undefined
+          ? input.periodWeeks
+          : periodMode === "monthly"
+            ? null
+            : (stored?.periodWeeks ?? null);
+      if (periodMode === "monthly" && periodWeeks !== null) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Calendar months cannot use weeks. Pick rolling periods.",
+        });
+      }
       const next = {
         graceDays: input.graceDays,
         calendarTimeZone: input.calendarTimeZone ?? null,
-        ...(input.periodMode && { periodMode: input.periodMode }),
+        periodMode,
+        periodWeeks,
       };
       await ctx.db
         .insert(membershipPolicy)

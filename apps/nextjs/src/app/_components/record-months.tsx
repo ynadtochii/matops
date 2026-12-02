@@ -9,6 +9,8 @@ import {
   formatMoney,
   MAX_UPFRONT_MONTHS,
   paidOnProblem,
+  periodNoun,
+  periodsLabel,
   periodStart,
   RECORD_BACKDATE_MONTHS,
   upfrontRuleLabel,
@@ -50,6 +52,9 @@ export function RecordMonthsDialog({
   const [total, setTotal] = useState("");
   const [note, setNote] = useState("");
   const today = held.today;
+  const weeks = held.periodWeeks;
+  const nouns = `${periodNoun(weeks)}s`;
+  const Nouns = weeks ? "Periods" : "Months";
   const [paidOn, setPaidOn] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const count = Number(months);
@@ -63,7 +68,7 @@ export function RecordMonthsDialog({
     trpc.accessPlan.recordPurchase.mutationOptions({
       onSuccess: async () => {
         await queryClient.invalidateQueries(trpc.accessPlan.pathFilter());
-        toast.success("Months recorded as paid");
+        toast.success(`${Nouns} recorded as paid`);
         onOpenChange(false);
       },
       onError: (e) => setError(e.message || "Couldn't record that."),
@@ -73,13 +78,15 @@ export function RecordMonthsDialog({
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
-        <DialogTitle>Record months paid for {held.planName}</DialogTitle>
+        <DialogTitle>
+          Record {nouns} paid for {held.planName}
+        </DialogTitle>
         <p className="text-muted-foreground text-sm">
           {held.periodMode === "monthly"
             ? "Months start on the 1st, from the month of the paid on day, or after the months already paid."
-            : "The months start on the Paid on day. If that period is already paid or waiting for a check, they start after it."}
+            : `The ${nouns} start on the Paid on day. If that period is already paid or waiting for a check, they start after it.`}
           {plan?.discount
-            ? ` ${upfrontRuleLabel(plan.discount, currency)}.`
+            ? ` ${upfrontRuleLabel(plan.discount, currency, weeks)}.`
             : ""}
         </p>
         <form
@@ -87,7 +94,7 @@ export function RecordMonthsDialog({
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid) {
-              setError(`Pick 1 to ${MAX_UPFRONT_MONTHS} months.`);
+              setError(`Pick 1 to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
               return;
             }
             const custom = total.trim()
@@ -115,7 +122,7 @@ export function RecordMonthsDialog({
           }}
         >
           <div className="flex flex-col gap-2">
-            <Label htmlFor="record-months">Months</Label>
+            <Label htmlFor="record-months">{Nouns}</Label>
             <Input
               id="record-months"
               inputMode="numeric"
@@ -142,6 +149,7 @@ export function RecordMonthsDialog({
           )}
           {quote && (
             <p className="bg-surface-1 rounded-md p-3 text-sm">
+              {weeks ? `${periodsLabel(count, weeks)}. ` : ""}
               Total{" "}
               <span className="font-semibold tabular-nums">
                 {formatMoney(quote.totalMinor, currency)}

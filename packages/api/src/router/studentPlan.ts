@@ -40,6 +40,8 @@ export const studentPlanRouter = {
     const calendar = await membershipCalendar(ctx.db);
     return {
       today: localDateISO(new Date(), calendar.timeZone),
+      periodWeeks:
+        calendar.periodMode === "rolling" ? calendar.periodWeeks : null,
       plans: await loadChoosablePlans(ctx.db, ctx.entity.id),
       methods: await enabledPaymentMethods(ctx.db),
       staff: staff.flatMap((s) =>

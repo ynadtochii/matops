@@ -207,6 +207,7 @@ export const accessAssignment = pgTable(
       .$type<{ from: string; anchor: string }[]>()
       .notNull()
       .default([]),
+    periodWeeks: t.smallint(),
     status: t.text().notNull().default("active"),
     assignedBy: t.text().references(() => user.id, { onDelete: "set null" }),
     createdAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -260,6 +261,10 @@ export const accessAssignment = pgTable(
     check(
       "access_assignment_anchor_ordered",
       sql`period_anchor is null or (period_anchor_from >= start_month and period_anchor > period_anchor_from)`,
+    ),
+    check(
+      "access_assignment_period_weeks",
+      sql`period_weeks is null or (period_weeks >= 1 and period_weeks <= 8)`,
     ),
     check(
       "access_assignment_period_ordered",
@@ -355,6 +360,7 @@ export const membershipPolicy = pgTable(
     calendarTimeZone: t.text(),
     bankDetails: t.text().notNull().default(""),
     periodMode: t.text().$type<PeriodMode>().notNull().default("rolling"),
+    periodWeeks: t.smallint(),
     createdAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: t
       .timestamp({ withTimezone: true })
@@ -370,6 +376,10 @@ export const membershipPolicy = pgTable(
     check(
       "membership_policy_period_mode",
       sql`period_mode IN ('rolling', 'monthly')`,
+    ),
+    check(
+      "membership_policy_period_weeks",
+      sql`period_weeks is null or (period_weeks >= 1 and period_weeks <= 8)`,
     ),
   ],
 );

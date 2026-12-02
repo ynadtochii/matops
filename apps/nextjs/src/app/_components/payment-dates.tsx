@@ -8,6 +8,7 @@ import {
   formatDay,
   localDateISO,
   paymentDayLabel,
+  paysLabel,
 } from "@matops/domain";
 import { Button } from "@matops/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@matops/ui/dialog";
@@ -62,6 +63,7 @@ export function PaymentDateDialog({
     month: string;
     nextPaymentOn: string;
     paymentDateFrom: string;
+    periodWeeks: number | null;
   };
   onOpenChange: (open: boolean) => void;
 }) {
@@ -74,7 +76,11 @@ export function PaymentDateDialog({
     trpc.accessPlan.changePaymentDate.mutationOptions({
       onSuccess: async (done) => {
         await queryClient.invalidateQueries(trpc.accessPlan.pathFilter());
-        toast.success(`They now pay on ${done.paymentDayLabel}`);
+        toast.success(
+          held.periodWeeks
+            ? `They now pay ${paysLabel(done.paymentDayLabel, held.periodWeeks)} from ${formatDay(done.nextPaymentOn)}`
+            : `They now pay on ${done.paymentDayLabel}`,
+        );
         onOpenChange(false);
       },
       onError: (e) => setError(e.message || "Couldn't change the date."),
@@ -118,8 +124,8 @@ export function PaymentDateDialog({
           {valid && (
             <p className="bg-surface-1 rounded-md p-3 text-sm">
               This period runs {formatDay(held.month)} to{" "}
-              {formatDay(addDays(date, -1))}. From {formatDay(date)} they pay on{" "}
-              {paymentDayLabel(date)} of each month.
+              {formatDay(addDays(date, -1))}. From {formatDay(date)} they pay{" "}
+              {paysLabel(paymentDayLabel(date), held.periodWeeks)}.
             </p>
           )}
           <ReasonField

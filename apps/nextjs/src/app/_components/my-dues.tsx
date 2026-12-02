@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { formatDay } from "@matops/domain";
+import { formatDay, paysLabel } from "@matops/domain";
 import { Badge } from "@matops/ui/badge";
 import { Button } from "@matops/ui/button";
 
@@ -112,8 +112,12 @@ function MembershipSettled() {
               </p>
               {membership.status === "active" && membership.paymentRequired && (
                 <p className="text-muted-foreground mt-1 text-xs">
-                  You pay on {membership.paymentDayLabel} of each month. Next
-                  payment due {formatDay(membership.nextPaymentOn)}.
+                  You pay{" "}
+                  {paysLabel(
+                    membership.paymentDayLabel,
+                    membership.periodWeeks,
+                  )}
+                  . Next payment due {formatDay(membership.nextPaymentOn)}.
                 </p>
               )}
             </div>

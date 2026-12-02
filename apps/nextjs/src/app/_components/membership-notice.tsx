@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { formatMoney } from "@matops/domain";
+import { formatMoney, perPeriodLabel } from "@matops/domain";
 
 import { useTRPC } from "~/trpc/react";
 import { cardClass, Eyebrow } from "./primitives";
@@ -29,7 +29,7 @@ export function MembershipChangeNotice() {
             {m.planName} runs to the end of this period. {m.next?.planName}{" "}
             starts on {m.next?.effectiveMonthLabel}
             {m.next?.amount
-              ? ` at ${formatMoney(m.next.amount.priceMinor, m.next.amount.currency)} a month`
+              ? ` at ${formatMoney(m.next.amount.priceMinor, m.next.amount.currency)} ${perPeriodLabel(m.next.periodWeeks)}`
               : ""}
             .
           </p>

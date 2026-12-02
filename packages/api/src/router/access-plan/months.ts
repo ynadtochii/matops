@@ -41,6 +41,7 @@ import {
   CASH_PAID_ON_MAX_DAYS,
   cashPaidOnProblem,
   claimStartDay,
+  claimStartMin,
   claimStartProblem,
   currentPeriod,
   earliestKey,
@@ -67,7 +68,6 @@ import {
   periodOf,
   periodsFrom,
   periodsOverlap,
-  periodStart,
   priceForMonth,
   RECEIPT_READ_SECONDS,
   RECORD_BACKDATE_MONTHS,
@@ -591,6 +591,7 @@ export const monthPaymentProcedures = {
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
         earlierAnchors: accessAssignment.earlierAnchors,
+        periodWeeks: accessAssignment.periodWeeks,
         createdAt: accessAssignment.createdAt,
       })
       .from(accessAssignment)
@@ -705,6 +706,7 @@ export const monthPaymentProcedures = {
         month,
         startMonth: a.startMonth,
         joinedOn: a.startsOn,
+        periodWeeks: a.periodWeeks,
         policy: calendar,
       });
       const deadline = record?.deadline ?? computedDeadline;
@@ -796,6 +798,7 @@ export const monthPaymentProcedures = {
           periodAnchor: accessAssignment.periodAnchor,
           periodAnchorFrom: accessAssignment.periodAnchorFrom,
           earlierAnchors: accessAssignment.earlierAnchors,
+          periodWeeks: accessAssignment.periodWeeks,
           assigningEntityId: accessAssignment.assigningEntityId,
           accountUserId: person.accountUserId,
           userId: accessAssignment.personId,
@@ -985,6 +988,7 @@ export const monthPaymentProcedures = {
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
         earlierAnchors: accessAssignment.earlierAnchors,
+        periodWeeks: accessAssignment.periodWeeks,
         name: person.name,
         email: person.email,
         planName: accessPlan.name,
@@ -1056,6 +1060,7 @@ export const monthPaymentProcedures = {
         periodAnchor,
         periodAnchorFrom,
         earlierAnchors,
+        periodWeeks,
         version,
         priceMinor,
         currency,
@@ -1075,6 +1080,7 @@ export const monthPaymentProcedures = {
           periodAnchor,
           periodAnchorFrom,
           earlierAnchors,
+          periodWeeks,
         };
         const last = periodsFrom(r.month, period, months).at(-1) ?? r.month;
         const reportedOn = localDateISO(r.reportedAt ?? new Date(), timeZone);
@@ -1099,7 +1105,7 @@ export const monthPaymentProcedures = {
                 ? claimStartDay({ cashPaidOn: r.cashPaidOn, reportedOn })
                 : startMonth,
               joinedOn: startsOn,
-              startMin: periodStart(reportedOn, -1),
+              startMin: claimStartMin(reportedOn, periodWeeks),
               startMax: localDateISO(new Date(), timeZone),
               months,
               totalMinor: purchaseTotalMinor ?? priceMinor,
@@ -1484,14 +1490,19 @@ export const monthPaymentProcedures = {
       }
       const moveStart = startEditable && startsOn !== loaded.startMonth;
       if (moveStart) {
-        const problem = claimStartProblem({ startsOn, today, reportedOn });
+        const problem = claimStartProblem({
+          startsOn,
+          today,
+          reportedOn,
+          periodWeeks: loaded.periodWeeks,
+        });
         if (problem) {
           throw new TRPCError({
             code: "BAD_REQUEST",
             message:
               problem === "after_today"
                 ? "Pick today or an earlier day to start."
-                : `Pick a start day from ${formatDay(periodStart(reportedOn, -1))}.`,
+                : `Pick a start day from ${formatDay(claimStartMin(reportedOn, loaded.periodWeeks))}.`,
           });
         }
       }
@@ -1758,6 +1769,7 @@ export const monthPaymentProcedures = {
             id: accessAssignment.id,
             planId: accessAssignment.planId,
             planName: accessPlan.name,
+            periodWeeks: accessAssignment.periodWeeks,
           })
           .from(accessAssignment)
           .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -1966,6 +1978,7 @@ export const monthPaymentProcedures = {
             change && next
               ? {
                   planName: next.planName,
+                  periodWeeks: next.periodWeeks,
                   effectiveMonth: change.effectiveMonth,
                   effectiveMonthLabel: formatDay(change.effectiveMonth),
                   amount: priceForMonth(

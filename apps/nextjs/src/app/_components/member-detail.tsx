@@ -8,10 +8,12 @@ import {
   compareRank,
   DAY_LABELS,
   disciplineLabel,
+  everyLabel,
   formatDay,
   formatMoney,
   formatRank,
   isStaffRole,
+  perPeriodLabel,
   RANK_SYSTEMS,
   rankDisciplines,
   runsBranch,
@@ -365,8 +367,11 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                 )}
                 {h.status === "active" && h.nextPaymentLabel && (
                   <span className="text-muted-foreground text-xs">
-                    Pays on {h.paymentDayLabel} · next payment{" "}
-                    {h.nextPaymentLabel}
+                    Pays{" "}
+                    {h.periodWeeks
+                      ? everyLabel(h.periodWeeks)
+                      : `on ${h.paymentDayLabel}`}{" "}
+                    · next payment {h.nextPaymentLabel}
                   </span>
                 )}
                 {h.status === "active" &&
@@ -409,7 +414,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     variant="outline"
                     onClick={() => setRecording(h.id)}
                   >
-                    Record months
+                    {h.periodWeeks ? "Record periods" : "Record months"}
                   </Button>
                 )}
                 {isGymOwner &&
@@ -492,6 +497,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                   month: h.month,
                   nextPaymentOn: h.nextPaymentOn,
                   paymentDateFrom: h.paymentDateFrom,
+                  periodWeeks: h.periodWeeks,
                 }}
                 onOpenChange={close}
               />
@@ -544,7 +550,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
             {offerable.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.priceMinor !== null && p.currency
-                  ? `${p.name} · ${formatMoney(p.priceMinor, p.currency)} a month`
+                  ? `${p.name} · ${formatMoney(p.priceMinor, p.currency)} ${perPeriodLabel(p.periodWeeks)}`
                   : `${p.name} · no price yet`}
               </option>
             ))}
