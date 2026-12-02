@@ -8,6 +8,7 @@ import {
   MIN_DISCOUNT_FROM_MONTHS,
   PAYMENT_METHOD_KINDS,
   paymentMethodNeedsDetails,
+  PERIOD_MODES,
 } from "@matops/domain";
 
 import {
@@ -250,6 +251,7 @@ export const RecordPurchaseSchema = z.object({
   totalMinor: PriceMinorSchema.optional(),
   methodId: z.uuid().optional(),
   note: blockText(0, 500).optional(),
+  paidOn: z.iso.date().optional(),
 });
 
 export const ConfirmClaimSchema = z.object({
@@ -284,6 +286,7 @@ export const MembershipPolicySchema = z.object({
       z.null(),
     ])
     .optional(),
+  periodMode: z.enum(PERIOD_MODES).optional(),
 });
 
 export const SavePaymentMethodSchema = z
@@ -325,6 +328,10 @@ export const ChoosePlanSchema = z.object({ planId: z.uuid() });
 export const MembershipMonthRefSchema = z.object({
   assignmentId: z.uuid(),
   month: PeriodSchema,
+});
+
+export const DateHistorySchema = z.object({
+  assignmentId: z.uuid(),
 });
 
 export const ChangePaymentDateSchema = z.object({

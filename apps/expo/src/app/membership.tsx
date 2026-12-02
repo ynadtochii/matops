@@ -11,6 +11,7 @@ import type { Money } from "@matops/domain";
 import {
   FILE_RULES,
   fitWithin,
+  formatDay,
   formatMoney,
   paymentMethodUsesReference,
   upfrontHint,
@@ -172,11 +173,20 @@ export default function MembershipScreen() {
           <EmptyState
             title="Nothing to pay right now."
             body={
-              settled?.paidUntilLabel
-                ? `Paid through ${settled.paidUntilLabel}. You pay on ${settled.paymentDayLabel} of each month.`
-                : settled
-                  ? `You pay on ${settled.paymentDayLabel} of each month.`
-                  : "Your membership is up to date."
+              settled
+                ? [
+                    settled.paidOn
+                      ? `Paid on ${formatDay(settled.paidOn)}.`
+                      : null,
+                    settled.validUntil
+                      ? `Valid until ${formatDay(settled.validUntil)}.`
+                      : null,
+                    `Next payment due ${formatDay(settled.nextPaymentOn)}.`,
+                    `You pay on ${settled.paymentDayLabel} of each month.`,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")
+                : "Your membership is up to date."
             }
           />
           {settled ? (

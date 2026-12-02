@@ -147,6 +147,7 @@ export async function loadMembershipAccess(
       endMonth: accessAssignment.endMonth,
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
+      earlierAnchors: accessAssignment.earlierAnchors,
       createdAt: accessAssignment.createdAt,
     })
     .from(accessAssignment)
@@ -343,6 +344,7 @@ export async function loadRosterStanding(
       endMonth: accessAssignment.endMonth,
       periodAnchor: accessAssignment.periodAnchor,
       periodAnchorFrom: accessAssignment.periodAnchorFrom,
+      earlierAnchors: accessAssignment.earlierAnchors,
       createdAt: accessAssignment.createdAt,
     })
     .from(accessAssignment)
@@ -578,6 +580,7 @@ export async function bookingsNeedingReview(
         endMonth: accessAssignment.endMonth,
         periodAnchor: accessAssignment.periodAnchor,
         periodAnchorFrom: accessAssignment.periodAnchorFrom,
+        earlierAnchors: accessAssignment.earlierAnchors,
       })
       .from(accessAssignment)
       .where(inArray(accessAssignment.personId, personIds));

@@ -105,15 +105,15 @@ function MembershipSettled() {
                     ? "Waiting for your gym to confirm your cash payment."
                     : "Your gym is checking your payment."
                   : membership.status === "active"
-                    ? membership.paidUntilLabel
-                      ? `Paid through ${membership.paidUntilLabel}.`
+                    ? membership.validUntil
+                      ? `${membership.paidOn ? `Paid on ${formatDay(membership.paidOn)}. ` : ""}Valid until ${formatDay(membership.validUntil)}.`
                       : "No payment is due for this period."
                     : "This membership is inactive. Contact your gym for help."}
               </p>
               {membership.status === "active" && membership.paymentRequired && (
                 <p className="text-muted-foreground mt-1 text-xs">
                   You pay on {membership.paymentDayLabel} of each month. Next
-                  payment {formatDay(membership.nextPaymentOn)}.
+                  payment due {formatDay(membership.nextPaymentOn)}.
                 </p>
               )}
             </div>
