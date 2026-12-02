@@ -12,6 +12,8 @@ const LATE = "u_paid_on_late";
 const EARLY = "u_paid_on_early";
 const MOVER = "u_paid_on_mover";
 const FRESH = "u_paid_on_fresh";
+const MANAGED = "u_paid_on_managed";
+const KEEPER = "u_paid_on_keeper";
 const NOV = "2026-11-01";
 
 describe("recording a payment with the day it was paid (ADR 166)", () => {
@@ -21,6 +23,8 @@ describe("recording a payment with the day it was paid (ADR 166)", () => {
   let early: string;
   let mover: string;
   let fresh: string;
+  let managed: string;
+  let keeper: string;
 
   const owner = () => h.as(OWNER, ACAD);
   const manager = () => h.as(MANAGER, ACAD);
@@ -75,6 +79,8 @@ describe("recording a payment with the day it was paid (ADR 166)", () => {
           { userId: EARLY, role: "student", status: "active" },
           { userId: MOVER, role: "student", status: "active" },
           { userId: FRESH, role: "student", status: "active" },
+          { userId: MANAGED, role: "student", status: "active" },
+          { userId: KEEPER, role: "student", status: "active" },
         ],
       },
       {
@@ -107,6 +113,8 @@ describe("recording a payment with the day it was paid (ADR 166)", () => {
     early = await assign(EARLY, { startMonth: NOV });
     mover = await assign(MOVER, { startsOn: "2026-11-15" });
     fresh = await assign(FRESH, { startsOn: "2026-11-25" });
+    managed = await assign(MANAGED, { startsOn: "2026-11-15" });
+    keeper = await assign(KEEPER, { startsOn: "2026-11-15" });
   });
 
   afterAll(async () => {
@@ -124,6 +132,63 @@ describe("recording a payment with the day it was paid (ADR 166)", () => {
         }),
       ),
     ).toBe("FORBIDDEN");
+  });
+
+  it("keeps the payment day when a manager sends today mid-period", async () => {
+    const recorded = await manager().accessPlan.recordPurchase({
+      assignmentId: managed,
+      months: 1,
+      paidOn: "2026-11-30",
+    });
+    expect(recorded.firstMonth).toBe("2026-11-15");
+    expect(await anchorOf(managed)).toMatchObject({
+      start_month: "2026-11-15",
+      period_anchor: null,
+      period_anchor_from: null,
+    });
+    expect(await months(managed)).toEqual([
+      { month: "2026-11-15", status: "confirmed", cash_paid_on: "2026-11-30" },
+    ]);
+  });
+
+  it("keeps a due date on a period that still starts after the move", async () => {
+    await owner().accessPlan.setDueDate({
+      assignmentId: keeper,
+      month: "2026-11-15",
+      stopsOn: "2026-12-05",
+    });
+    await owner().accessPlan.setDueDate({
+      assignmentId: keeper,
+      month: "2026-12-15",
+      stopsOn: "2026-12-24",
+    });
+    await owner().accessPlan.recordPurchase({
+      assignmentId: keeper,
+      months: 1,
+      paidOn: "2026-11-20",
+    });
+    const rows = await h.pg.query<{
+      month: string;
+      status: string;
+      stops_on: string | null;
+    }>(
+      `SELECT to_char(month, 'YYYY-MM-DD') AS month, status,
+              to_char(deadline AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS stops_on
+         FROM membership_month WHERE assignment_id = $1 ORDER BY month`,
+      [keeper],
+    );
+    expect(rows.rows).toMatchObject([
+      { month: "2026-11-15", status: "unpaid", stops_on: "2026-12-05" },
+      { month: "2026-11-20", status: "confirmed" },
+    ]);
+    const audit = await h.pg.query<{ reason: string }>(
+      `SELECT reason FROM membership_month_audit
+        WHERE assignment_id = $1 AND event = 'payment_date_changed'`,
+      [keeper],
+    );
+    expect(audit.rows).toEqual([
+      { reason: "Paid on 2026-11-20. Due date dropped for 2026-12-15" },
+    ]);
   });
 
   it("refuses a day in the future or more than three months back", async () => {

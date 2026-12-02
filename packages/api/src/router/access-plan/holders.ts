@@ -74,7 +74,12 @@ import {
   membershipCalendar,
   membershipStanding,
 } from "../../membership-status";
-import { ASSIGNMENT_NOT_FOUND, loadAssignment } from "../../month-write";
+import {
+  ASSIGNMENT_NOT_FOUND,
+  dropStaleUnpaidMonths,
+  loadAssignment,
+  withDroppedDueDates,
+} from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
 import { takenMonths } from "../../purchase-write";
 import {
@@ -699,17 +704,12 @@ export const planHolderProcedures = {
         .update(accessAssignment)
         .set(anchors)
         .where(eq(accessAssignment.id, source.id));
-      // Unpaid rows after today only carry a moved due date, and their keys
-      // belong to the old schedule.
-      await ctx.db
-        .delete(membershipMonth)
-        .where(
-          and(
-            eq(membershipMonth.assignmentId, source.id),
-            gt(membershipMonth.month, currentStart),
-            eq(membershipMonth.status, "unpaid"),
-          ),
-        );
+      const dropped = await dropStaleUnpaidMonths(
+        ctx.db,
+        source.id,
+        currentStart,
+        { ...source, ...anchors },
+      );
       const status = current?.status ?? "unpaid";
       await ctx.db.insert(membershipMonthAudit).values({
         organizationId: ctx.organizationId,
@@ -718,9 +718,12 @@ export const planHolderProcedures = {
         event: "payment_date_changed",
         beforeStatus: current ? status : null,
         afterStatus: status,
-        reason: input.reason
-          ? `Next payment ${input.nextPaymentOn}: ${input.reason}`
-          : `Next payment ${input.nextPaymentOn}`,
+        reason: withDroppedDueDates(
+          input.reason
+            ? `Next payment ${input.nextPaymentOn}: ${input.reason}`
+            : `Next payment ${input.nextPaymentOn}`,
+          dropped,
+        ),
         priceMinor: current?.priceMinor ?? null,
         currency: current?.currency ?? null,
         deadline: current?.deadline ?? null,

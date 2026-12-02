@@ -319,6 +319,33 @@ describe("recordStart in calendar months", () => {
   });
 });
 
+describe("recordStart in calendar months on a rolling membership", () => {
+  const rolling = {
+    paidOn: "2026-11-20",
+    today: "2026-11-30",
+    mode: "monthly" as const,
+    schedule: { ...CALENDAR, startMonth: "2026-09-15" },
+    status: "active" as const,
+    taken: new Set(["2026-09-15", "2026-10-15"]),
+    anyConfirmed: true,
+    declined: false,
+  };
+
+  it("keeps its payment day and starts on the period that holds the day", () => {
+    expect(recordStart(rolling)).toEqual({
+      problem: null,
+      first: "2026-11-15",
+      move: "none",
+    });
+    expect(
+      recordStart({
+        ...rolling,
+        taken: new Set(["2026-09-15", "2026-10-15", "2026-11-15"]),
+      }),
+    ).toEqual({ problem: null, first: "2026-12-15", move: "none" });
+  });
+});
+
 describe("paidOnProblem", () => {
   it("takes today and up to three months back", () => {
     expect(paidOnProblem("2026-11-30", "2026-11-30")).toBeNull();
