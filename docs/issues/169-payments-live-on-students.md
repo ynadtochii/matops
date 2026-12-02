@@ -26,3 +26,15 @@ No migration. `accessPlan.monthBoard` stays, because Plans and tests still read 
 - No separate money report.
 - The sidebar badge counts payment claims only, not card payments to check or access items. The Requests tab count includes all of them.
 - The Months board component is deleted. Its Due date and Mark paid buttons now live only on the member's Membership tab.
+
+## Addendum, 2026-12-02: review fixes
+
+- **One badge rule.** The Students sidebar badge now counts the same payment items as the Requests tab: payment claims, card payments to check, active students with no covering membership and bookings that need attention. It counts them only for an owner or manager, and only while payment is on. The server reads them in `readPaymentsToCheckCount` (`packages/api/src/router/stats.ts`). This replaces the "Not done" note about the badge counting claims only. Card payments and bookings count up to 50 each, as the lists show.
+- **Dashboard Unpaid memberships** counts only non-pending students, the same rows the `?pay=unpaid` list shows.
+- **Pay line.** A paid period with no known end shows **Paid**. A period past its deadline says **Overdue since {day}**, so the state is not shown by color only. A row with a pay line no longer also says no membership covers the branch.
+- **No membership filter.** `?pay=none` lists students with no active plan covering today (no `pay`).
+- **Summary wording.** Periods are rolling and differ per person, so the line reads "N paid now · N unpaid · N to check · N with no membership · {total} paid for current periods".
+- **Fresh pay lines.** The app shell listens for every successful `accessPlan.*` and `cardPayment.*` mutation and refreshes `membership.members` and the navigation badge, on any screen.
+- **Lighter read.** `membership.members` calls `loadMonthBoard(db, { payOnly: true })`, which skips the coverage and due date change reads, and indexes rows by person once.
+- **Pure rules.** `payMatches` and `paySummary` live in `packages/domain/src/member-pay.ts`, with tests.
+- `/memberships?tab=` given twice uses the first value.

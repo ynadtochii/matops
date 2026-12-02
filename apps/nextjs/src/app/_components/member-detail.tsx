@@ -71,9 +71,11 @@ function PayLine({ pay }: { pay: NonNullable<Member["pay"]> }) {
         ? "No payment required"
         : pay.claimed
           ? "Payment to check"
-          : pay.paid && pay.validUntil
-            ? `Valid until ${formatDay(pay.validUntil)}`
-            : `Unpaid since ${formatDay(pay.periodStart)}`}
+          : pay.paid
+            ? pay.validUntil
+              ? `Valid until ${formatDay(pay.validUntil)}`
+              : "Paid"
+            : `${late ? "Overdue" : "Unpaid"} since ${formatDay(pay.periodStart)}`}
     </span>
   );
 }
@@ -135,6 +137,7 @@ export function MemberRow({
         )}
         {m.status !== "pending" &&
           !isStaffRole(m) &&
+          !m.pay &&
           m.membership &&
           !m.membership.covered && (
             <span className="text-muted-foreground text-sm">

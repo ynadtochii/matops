@@ -30,9 +30,11 @@ export default function MembershipsPage({ searchParams }: Props) {
 async function MembershipsData({ searchParams }: Props) {
   const { canRunOrganization, entities } = await myEntities();
   const { tab } = await searchParams;
-  const moved = typeof tab === "string" ? MOVED_TABS[tab] : undefined;
-  const first = entities[0];
-  if (moved && first) redirect(entityHref(first.id, moved));
+  const name = Array.isArray(tab) ? tab[0] : tab;
+  const moved =
+    name && Object.hasOwn(MOVED_TABS, name) ? MOVED_TABS[name] : undefined;
+  const academy = entities[0];
+  if (moved && academy) redirect(entityHref(academy.id, moved));
   if (canRunOrganization) {
     prefetch(trpc.accessPlan.list.queryOptions());
   }

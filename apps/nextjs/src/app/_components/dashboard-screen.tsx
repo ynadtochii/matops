@@ -16,6 +16,7 @@ import {
   dayWindow,
   isFirstRun,
   isStaff as isStaffOf,
+  isStudentMember,
   leadQueues,
   rosterSummary,
   runsBranch,
@@ -202,7 +203,12 @@ export function DashboardScreen() {
             key: "unpaid",
             href: href("/members?tab=members&pay=unpaid"),
             count: members.filter(
-              (m) => m.pay?.paymentRequired && !m.pay.paid && !m.pay.claimed,
+              (m) =>
+                isStudentMember(m) &&
+                m.status !== "pending" &&
+                m.pay?.paymentRequired &&
+                !m.pay.paid &&
+                !m.pay.claimed,
             ).length,
             label: "Unpaid memberships",
           },

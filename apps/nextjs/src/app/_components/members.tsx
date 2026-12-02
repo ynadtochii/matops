@@ -2,19 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  matchMutation,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ellipsis, Search } from "lucide-react";
 
 import type { RouterOutputs } from "@matops/api";
+import type { PayFilter } from "@matops/domain";
 import {
-  formatMoney,
   isPendingCoach,
   localDateISO,
+  payMatches,
+  paySummary,
   runsBranch,
 } from "@matops/domain";
 import { cn } from "@matops/ui";
@@ -54,56 +51,18 @@ const isMemberTab = (v: string | null): v is MemberTab =>
   v === "requests" || v === "members" || v === "leads" || v === "archived";
 type MemberDialog = "suspend" | "archive" | "purge";
 
-type PayFilter = "all" | "unpaid" | "due" | "check";
-
 const PAY_FILTERS: { id: PayFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "unpaid", label: "Unpaid" },
   { id: "due", label: "Due soon" },
   { id: "check", label: "To check" },
+  { id: "none", label: "No membership" },
 ];
 
 const isPayFilter = (v: string | null): v is PayFilter =>
   PAY_FILTERS.some((f) => f.id === v);
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-function payMatches(
-  pay: Member["pay"],
-  filter: PayFilter,
-  now: Date,
-  inAWeek: string,
-): boolean {
-  if (filter === "all") return true;
-  if (!pay?.paymentRequired) return false;
-  if (filter === "check") return pay.claimed;
-  if (filter === "unpaid") return !pay.paid && !pay.claimed;
-  if (pay.paid) return pay.validUntil !== null && pay.validUntil <= inAWeek;
-  const left = new Date(pay.deadline).getTime() - now.getTime();
-  return !pay.claimed && left > 0 && left <= WEEK_MS;
-}
-
-function periodSummary(members: Member[]): string {
-  const billed = members.flatMap((m) =>
-    m.pay?.paymentRequired ? [m.pay] : [],
-  );
-  const paid = billed.filter((p) => p.paid);
-  const totals = new Map<string, number>();
-  for (const p of paid) {
-    if (p.amount) {
-      totals.set(
-        p.amount.currency,
-        (totals.get(p.amount.currency) ?? 0) + p.amount.priceMinor,
-      );
-    }
-  }
-  return [
-    `This period: ${paid.length} paid`,
-    `${billed.filter((p) => !p.paid && !p.claimed).length} unpaid`,
-    `${billed.filter((p) => p.claimed).length} to check`,
-    ...[...totals].map(([currency, minor]) => formatMoney(minor, currency)),
-  ].join(" · ");
-}
 
 const PEOPLE = "divide-border flex flex-col divide-y";
 
@@ -302,24 +261,6 @@ export function Members() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-
-  useEffect(() => {
-    if (!payments) return;
-    return queryClient.getMutationCache().subscribe((event) => {
-      if (
-        event.type === "updated" &&
-        event.action.type === "success" &&
-        matchMutation(
-          { mutationKey: trpc.accessPlan.pathKey() },
-          event.mutation,
-        )
-      ) {
-        void queryClient.invalidateQueries(
-          trpc.membership.members.pathFilter(),
-        );
-      }
-    });
-  }, [payments, queryClient, trpc]);
 
   const invalidate = async () => {
     await queryClient.invalidateQueries(trpc.membership.members.pathFilter());
@@ -582,7 +523,7 @@ export function Members() {
             {!listState && showPay && (
               <>
                 <p className="text-muted-foreground text-sm tabular-nums">
-                  {periodSummary(active)}
+                  {paySummary(active.map((m) => m.pay))}
                 </p>
                 <Tabs
                   label="Filter members by payment"

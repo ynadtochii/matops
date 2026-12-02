@@ -454,7 +454,10 @@ function requireMonthVersion(
   }
 }
 
-export async function loadMonthBoard(db: TenantTx) {
+export async function loadMonthBoard(
+  db: TenantTx,
+  { payOnly = false }: { payOnly?: boolean } = {},
+) {
   const calendar = await membershipCalendar(db);
   const today = localDateISO(new Date(), calendar.timeZone);
 
@@ -489,14 +492,15 @@ export async function loadMonthBoard(db: TenantTx) {
     .orderBy(asc(person.name));
   const held = runningOn(today, running);
 
-  const coverage = held.length
-    ? await db
-        .select({
-          planId: accessPlanEntity.planId,
-          entityId: accessPlanEntity.entityId,
-        })
-        .from(accessPlanEntity)
-    : [];
+  const coverage =
+    held.length && !payOnly
+      ? await db
+          .select({
+            planId: accessPlanEntity.planId,
+            entityId: accessPlanEntity.entityId,
+          })
+          .from(accessPlanEntity)
+      : [];
   const months = held.length
     ? await db
         .select({
@@ -544,26 +548,27 @@ export async function loadMonthBoard(db: TenantTx) {
       today,
     ),
   );
-  const dueChanges = held.length
-    ? await db
-        .select({
-          assignmentId: membershipMonthAudit.assignmentId,
-          month: membershipMonthAudit.month,
-          actorName: user.name,
-        })
-        .from(membershipMonthAudit)
-        .leftJoin(user, eq(user.id, membershipMonthAudit.actorId))
-        .where(
-          and(
-            inArray(
-              membershipMonthAudit.assignmentId,
-              held.map((a) => a.id),
+  const dueChanges =
+    held.length && !payOnly
+      ? await db
+          .select({
+            assignmentId: membershipMonthAudit.assignmentId,
+            month: membershipMonthAudit.month,
+            actorName: user.name,
+          })
+          .from(membershipMonthAudit)
+          .leftJoin(user, eq(user.id, membershipMonthAudit.actorId))
+          .where(
+            and(
+              inArray(
+                membershipMonthAudit.assignmentId,
+                held.map((a) => a.id),
+              ),
+              eq(membershipMonthAudit.event, "due_date_changed"),
             ),
-            eq(membershipMonthAudit.event, "due_date_changed"),
-          ),
-        )
-        .orderBy(desc(membershipMonthAudit.createdAt))
-    : [];
+          )
+          .orderBy(desc(membershipMonthAudit.createdAt))
+      : [];
   const rows = held.map((a) => {
     const month = a.month;
     const record = months.find(

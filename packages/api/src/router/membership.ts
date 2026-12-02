@@ -439,13 +439,18 @@ export const membershipRouter = {
             now,
           })
         : null;
-      const board = money ? (await loadMonthBoard(ctx.db)).rows : [];
+      const board = money
+        ? (await loadMonthBoard(ctx.db, { payOnly: true })).rows
+        : [];
+      const rank = (b: (typeof board)[number]) =>
+        b.paymentRequired ? (b.paid ? 1 : 0) : 2;
+      const boardByUser = new Map<string, (typeof board)[number]>();
+      for (const b of board) {
+        const seen = boardByUser.get(b.userId);
+        if (!seen || rank(b) < rank(seen)) boardByUser.set(b.userId, b);
+      }
       const payOf = (userId: string) => {
-        const held = board.filter((b) => b.userId === userId);
-        const row =
-          held.find((b) => b.paymentRequired && !b.paid) ??
-          held.find((b) => b.paymentRequired) ??
-          held[0];
+        const row = boardByUser.get(userId);
         return row
           ? {
               planName: row.planName,
