@@ -266,10 +266,9 @@ function ShellChrome({
           {
             path: "/memberships",
             href: "/memberships",
-            label: "Memberships",
+            label: "Plans",
             icon: <CreditCard aria-hidden />,
             show: true,
-            badge: badgeFor(summaryStatus, counts?.memberships),
           },
         ]
       : []),

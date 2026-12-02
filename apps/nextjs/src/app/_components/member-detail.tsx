@@ -57,6 +57,27 @@ const MEMBERSHIP_TAG: Record<string, string> = {
   suspended: "suspended",
 };
 
+function PayLine({ pay }: { pay: NonNullable<Member["pay"]> }) {
+  const late = pay.overdue && !pay.paid && !pay.claimed;
+  return (
+    <span
+      className={cn(
+        "text-sm tabular-nums",
+        late ? "text-error-text" : "text-muted-foreground",
+      )}
+    >
+      {pay.planName} ·{" "}
+      {!pay.paymentRequired
+        ? "No payment required"
+        : pay.claimed
+          ? "Payment to check"
+          : pay.paid && pay.validUntil
+            ? `Valid until ${formatDay(pay.validUntil)}`
+            : `Unpaid since ${formatDay(pay.periodStart)}`}
+    </span>
+  );
+}
+
 export function MemberRow({
   m,
   label,
@@ -102,10 +123,15 @@ export function MemberRow({
             Staff access. No membership required
           </span>
         )}
-        {!isStaffRole(m) && m.membership?.covered && (
-          <span className="text-muted-foreground text-sm">
-            Covered by {m.membership.planNames.join(", ")}
-          </span>
+        {!isStaffRole(m) && m.status !== "pending" && m.pay ? (
+          <PayLine pay={m.pay} />
+        ) : (
+          !isStaffRole(m) &&
+          m.membership?.covered && (
+            <span className="text-muted-foreground text-sm">
+              Covered by {m.membership.planNames.join(", ")}
+            </span>
+          )
         )}
         {m.status !== "pending" &&
           !isStaffRole(m) &&

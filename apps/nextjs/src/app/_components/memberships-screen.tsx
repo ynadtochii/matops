@@ -6,10 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { Button } from "@matops/ui/button";
 
 import { useAnyBranchTakesPayment, useOrganization } from "./entity";
-import { MonthsTab } from "./memberships/months";
 import { NewPlanDialog, PlansTab } from "./memberships/plans";
 import { SetupTab } from "./memberships/setup";
-import { ToCheckTab, useToCheckCount } from "./memberships/to-check";
 import { PageHeader } from "./page-header";
 import { EmptyState } from "./states";
 import { Tabs } from "./tabs";
@@ -23,16 +21,7 @@ import { Tabs } from "./tabs";
  * that person's member profile inside a branch, which is where an owner already
  * is when they think about it.
  */
-type MembershipTab = "check" | "months" | "plans" | "setup";
-
-const TAB_PARAMS: Record<string, MembershipTab> = {
-  check: "check",
-  payments: "check",
-  access: "check",
-  months: "months",
-  plans: "plans",
-  setup: "setup",
-};
+type MembershipTab = "plans" | "setup";
 
 export function MembershipsScreen() {
   const { canRunOrganization } = useOrganization();
@@ -53,17 +42,15 @@ function Memberships() {
   const inUse = useAnyBranchTakesPayment();
   const owner = useOrganization().role === "owner";
   const searchParams = useSearchParams();
-  const asked = TAB_PARAMS[searchParams.get("tab") ?? ""] ?? "check";
   const [tab, setTab] = useState<MembershipTab>(
-    asked === "setup" && !owner ? "check" : asked,
+    searchParams.get("tab") === "setup" && owner ? "setup" : "plans",
   );
-  const toCheck = useToCheckCount();
   const [adding, setAdding] = useState(false);
 
   return (
     <div className="flex flex-col gap-8">
       <PageHeader
-        title="Memberships"
+        title="Plans"
         action={
           tab === "plans" && (
             <Button size="sm" onClick={() => setAdding(true)}>
@@ -99,19 +86,11 @@ function Memberships() {
         value={tab}
         onChange={setTab}
         tabs={[
-          {
-            id: "check",
-            label: "To check",
-            count: toCheck.money + toCheck.access,
-          },
-          { id: "months", label: "Months" },
           { id: "plans", label: "Plans" },
           ...(owner ? [{ id: "setup" as const, label: "Setup" }] : []),
         ]}
       />
 
-      {tab === "check" && <ToCheckTab />}
-      {tab === "months" && <MonthsTab />}
       {tab === "plans" && (
         <PlansTab
           onNewPlan={() => setAdding(true)}

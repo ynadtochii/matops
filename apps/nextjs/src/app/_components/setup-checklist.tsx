@@ -93,7 +93,7 @@ function hrefFor(
     case "plan":
       return "/memberships?tab=plans";
     case "ready":
-      return "/memberships?tab=check";
+      return at("/members?tab=requests");
     case "assign":
       return "/memberships?tab=plans";
   }

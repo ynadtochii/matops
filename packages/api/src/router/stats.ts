@@ -358,13 +358,11 @@ export const statsRouter = {
       const manager = membership ? runsBranch(membership) : false;
       return {
         counts: {
-          memberships:
-            claims !== null
-              ? navigationCount(claims)
-              : unavailableNavigationCount,
           roster:
             counts && staff
-              ? navigationCount(counts.roster)
+              ? navigationCount(
+                  counts.roster + (manager && claims !== null ? claims : 0),
+                )
               : unavailableNavigationCount,
           coaches:
             counts && manager

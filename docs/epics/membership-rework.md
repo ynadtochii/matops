@@ -70,3 +70,4 @@ Parent: #34. Each slice is its own PR, stacked on the one before it; none are me
 - 2026-12-02: all nine open questions answered with the recommended answers. ADR 168 written as proposed. Status set to ready to slice.
 - 2026-12-02: sliced into #35, #36, #37 under epic #34. Run as stacked PRs, not merged.
 - 2026-12-02: #36 built on `epic/membership-rework-2` (ADR 168 accepted). Migration `0026_period_weeks` not applied anywhere. Tests written, not run.
+- 2026-12-02: #37 built on `epic/membership-rework-3` (ADR 169 accepted). No migration. Payments live on Students; the Memberships page keeps Plans and Setup and is called Plans. Tests written, not run.
