@@ -9,6 +9,7 @@ import type { RouterOutputs } from "@matops/api";
 import type { PaymentMethodKind, PeriodMode } from "@matops/domain";
 import {
   DEFAULT_PERIOD_WEEKS,
+  graceDaysFor,
   isOwner,
   MAX_PAYMENT_METHODS,
   MAX_PERIOD_WEEKS,
@@ -243,6 +244,7 @@ function GraceDaysSection() {
           key={policy.data.graceDays}
           graceDays={policy.data.graceDays}
           periodMode={policy.data.periodMode}
+          periodWeeks={policy.data.periodWeeks}
           timeZone={policy.data.effective}
           onSave={() =>
             queryClient.invalidateQueries(trpc.accessPlan.pathFilter())
@@ -257,12 +259,14 @@ function GraceDaysSection() {
 function GraceDaysForm({
   graceDays,
   periodMode,
+  periodWeeks,
   calendarTimeZone,
   timeZone,
   onSave,
 }: {
   graceDays: number;
   periodMode: PeriodMode;
+  periodWeeks: number | null;
   calendarTimeZone: string | null;
   timeZone: string;
   onSave: () => Promise<void>;
@@ -270,6 +274,7 @@ function GraceDaysForm({
   const trpc = useTRPC();
   const [value, setValue] = useState(String(graceDays));
   const [error, setError] = useState<string | null>(null);
+  const capped = graceDaysFor(Number(value), periodWeeks);
   const save = useMutation(
     trpc.accessPlan.setPolicy.mutationOptions({
       onSuccess: async () => {
@@ -323,6 +328,9 @@ function GraceDaysForm({
         {periodMode === "monthly"
           ? `Months start on the 1st, in ${timeZone} time.`
           : `Days count in ${timeZone} time.`}
+        {periodWeeks !== null &&
+          capped < Number(value) &&
+          ` With ${periodWeeks}-week periods, students get at most ${capped} days.`}
       </p>
       {error && <FieldError className="w-full">{error}</FieldError>}
     </form>
@@ -330,7 +338,7 @@ function GraceDaysForm({
 }
 
 const PERIOD_MODE_BLURB =
-  "Switching changes new memberships and new payments. Existing memberships keep their dates.";
+  "Switching changes new memberships and new payments. Existing memberships keep their dates and their current length. A plan price is the price of one new period, so check your prices after you switch.";
 
 type PeriodChoice = "monthly" | "rolling" | "weeks";
 

@@ -5,6 +5,7 @@ import type { TenantTx } from "@matops/db";
 import type {
   AssignmentStatus,
   PeriodMode,
+  PeriodSchedule,
   RecordStartProblem,
 } from "@matops/domain";
 import type { StorageClient } from "@matops/storage";
@@ -40,6 +41,7 @@ import {
   CASH_PAID_ON_MAX_DAYS,
   cashPaidOnProblem,
   claimStartDay,
+  claimStartMin,
   claimStartProblem,
   currentPeriod,
   earliestKey,
@@ -66,7 +68,6 @@ import {
   periodOf,
   periodsFrom,
   periodsOverlap,
-  periodStart,
   priceForMonth,
   RECEIPT_READ_SECONDS,
   RECORD_BACKDATE_MONTHS,
@@ -100,10 +101,12 @@ import {
 import {
   appendMonthAudit,
   ASSIGNMENT_NOT_FOUND,
+  dropStaleUnpaidMonths,
   loadAssignment,
   lockMembershipMonth,
   monthEvidence,
   requireCurrentPeriod,
+  withDroppedDueDates,
   writeMonthDecision,
 } from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
@@ -218,6 +221,7 @@ async function placeRecordedMonths(
   if (start.move === "none") return start.first;
 
   const from = start.move === "anchor" ? periodOf(paidOn, source) : start.first;
+  let schedule: PeriodSchedule;
   if (start.move === "anchor") {
     const anchors = withAnchorChange(source, { from, anchor: paidOn });
     if (!anchors) {
@@ -230,20 +234,17 @@ async function placeRecordedMonths(
       .update(accessAssignment)
       .set(anchors)
       .where(eq(accessAssignment.id, assignment.id));
+    schedule = { ...source, ...anchors };
   } else {
     await moveStartTo(ctx.db, locked, source, start.first, paidOn);
+    schedule = { ...source, startMonth: start.first };
   }
-  // Unpaid rows from here on only carry a moved due date, and their keys
-  // belong to the old schedule.
-  await ctx.db
-    .delete(membershipMonth)
-    .where(
-      and(
-        eq(membershipMonth.assignmentId, assignment.id),
-        gte(membershipMonth.month, from),
-        eq(membershipMonth.status, "unpaid"),
-      ),
-    );
+  const dropped = await dropStaleUnpaidMonths(
+    ctx.db,
+    assignment.id,
+    from,
+    schedule,
+  );
   const note = input.note?.trim();
   await ctx.db.insert(membershipMonthAudit).values({
     organizationId: ctx.organizationId,
@@ -252,7 +253,10 @@ async function placeRecordedMonths(
     event: "payment_date_changed",
     beforeStatus: null,
     afterStatus: "unpaid",
-    reason: note ? `Paid on ${paidOn}: ${note}` : `Paid on ${paidOn}`,
+    reason: withDroppedDueDates(
+      note ? `Paid on ${paidOn}: ${note}` : `Paid on ${paidOn}`,
+      dropped,
+    ),
     actorId: ctx.session.user.id,
   });
   return start.first;
@@ -592,6 +596,7 @@ export async function loadMonthBoard(
       month,
       startMonth: a.startMonth,
       joinedOn: a.startsOn,
+      periodWeeks: a.periodWeeks,
       policy: calendar,
     });
     const deadline = record?.deadline ?? computedDeadline;
@@ -1109,7 +1114,7 @@ export const monthPaymentProcedures = {
                 ? claimStartDay({ cashPaidOn: r.cashPaidOn, reportedOn })
                 : startMonth,
               joinedOn: startsOn,
-              startMin: periodStart(reportedOn, -1),
+              startMin: claimStartMin(reportedOn, periodWeeks),
               startMax: localDateISO(new Date(), timeZone),
               months,
               totalMinor: purchaseTotalMinor ?? priceMinor,
@@ -1200,20 +1205,18 @@ export const monthPaymentProcedures = {
       const calendar = await membershipCalendar(ctx.db);
       const now = new Date();
       const today = localDateISO(now, calendar.timeZone);
-      if (
-        input.paidOn !== undefined &&
-        input.paidOn !== today &&
-        !isOwner(ctx.orgMembership)
-      ) {
+      const owner = isOwner(ctx.orgMembership);
+      if (input.paidOn !== undefined && input.paidOn !== today && !owner) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "Only the owner can record a payment on another day.",
         });
       }
+      const paidOn = owner ? input.paidOn : undefined;
       const first =
-        input.paidOn === undefined
+        paidOn === undefined
           ? requireCurrentPeriod(assignment, calendar.timeZone, now)
-          : await placeRecordedMonths(ctx, assignment, input.paidOn, {
+          : await placeRecordedMonths(ctx, assignment, paidOn, {
               today,
               mode: calendar.periodMode,
               note: input.note,
@@ -1223,7 +1226,7 @@ export const monthPaymentProcedures = {
       if (
         input.totalMinor !== undefined &&
         input.totalMinor !== quote.totalMinor &&
-        !isOwner(ctx.orgMembership)
+        !owner
       ) {
         throw new TRPCError({
           code: "FORBIDDEN",
@@ -1496,14 +1499,19 @@ export const monthPaymentProcedures = {
       }
       const moveStart = startEditable && startsOn !== loaded.startMonth;
       if (moveStart) {
-        const problem = claimStartProblem({ startsOn, today, reportedOn });
+        const problem = claimStartProblem({
+          startsOn,
+          today,
+          reportedOn,
+          periodWeeks: loaded.periodWeeks,
+        });
         if (problem) {
           throw new TRPCError({
             code: "BAD_REQUEST",
             message:
               problem === "after_today"
                 ? "Pick today or an earlier day to start."
-                : `Pick a start day from ${formatDay(periodStart(reportedOn, -1))}.`,
+                : `Pick a start day from ${formatDay(claimStartMin(reportedOn, loaded.periodWeeks))}.`,
           });
         }
       }

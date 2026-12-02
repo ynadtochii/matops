@@ -104,7 +104,7 @@ export function RecordMonthsDialog({
               setError("Give the total as a number, like 135 or 135.50.");
               return;
             }
-            if (paidOnProblem(paidOn, today)) {
+            if (owner && paidOnProblem(paidOn, today)) {
               setError(
                 `Pick today or a day in the last ${RECORD_BACKDATE_MONTHS} months.`,
               );
@@ -114,7 +114,7 @@ export function RecordMonthsDialog({
             record.mutate({
               assignmentId: held.id,
               months: count,
-              paidOn,
+              ...(owner ? { paidOn } : {}),
               ...(custom !== undefined ? { totalMinor: custom } : {}),
               ...(methodId ? { methodId } : {}),
               ...(note.trim() ? { note: note.trim() } : {}),

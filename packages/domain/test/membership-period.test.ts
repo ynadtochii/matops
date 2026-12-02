@@ -295,6 +295,71 @@ describe("several payment date changes", () => {
   });
 });
 
+describe("three payment date changes with a day-31 anchor", () => {
+  const first = withAnchorChange(from("2026-10-10"), {
+    from: "2026-10-10",
+    anchor: "2026-10-31",
+  });
+  const second =
+    first &&
+    withAnchorChange(
+      { ...from("2026-10-10"), ...first },
+      { from: "2027-02-28", anchor: "2027-03-15" },
+    );
+  const third =
+    second &&
+    withAnchorChange(
+      { ...from("2026-10-10"), ...second },
+      { from: "2027-04-15", anchor: "2027-05-31" },
+    );
+  const schedule: PeriodSchedule = { ...from("2026-10-10"), ...third };
+
+  it("keeps every earlier change, oldest first", () => {
+    expect(third).toEqual({
+      periodAnchor: "2027-05-31",
+      periodAnchorFrom: "2027-04-15",
+      earlierAnchors: [
+        { from: "2026-10-10", anchor: "2026-10-31" },
+        { from: "2027-02-28", anchor: "2027-03-15" },
+      ],
+    });
+  });
+
+  it("steps over February on the 31st and over each change", () => {
+    expect(periodsFrom("2026-10-10", schedule, 11)).toEqual([
+      "2026-10-10",
+      "2026-10-31",
+      "2026-11-30",
+      "2026-12-31",
+      "2027-01-31",
+      "2027-02-28",
+      "2027-03-15",
+      "2027-04-15",
+      "2027-05-31",
+      "2027-06-30",
+      "2027-07-31",
+    ]);
+    expect(nextPeriod("2027-01-31", schedule)).toBe("2027-02-28");
+    expect(nextPeriod("2027-02-28", schedule)).toBe("2027-03-15");
+    expect(nextPeriod("2027-06-30", schedule)).toBe("2027-07-31");
+  });
+
+  it("finds the period of any day", () => {
+    expect(periodOf("2026-10-20", schedule)).toBe("2026-10-10");
+    expect(periodOf("2027-02-15", schedule)).toBe("2027-01-31");
+    expect(periodOf("2027-02-27", schedule)).toBe("2027-01-31");
+    expect(periodOf("2027-02-28", schedule)).toBe("2027-02-28");
+    expect(periodOf("2027-03-10", schedule)).toBe("2027-02-28");
+    expect(periodOf("2027-03-31", schedule)).toBe("2027-03-15");
+    expect(periodOf("2027-05-20", schedule)).toBe("2027-04-15");
+    expect(periodOf("2027-06-30", schedule)).toBe("2027-06-30");
+    expect(periodOf("2027-07-30", schedule)).toBe("2027-06-30");
+    expect(isPeriodStart("2027-03-31", schedule)).toBe(false);
+    expect(periodLastDay("2027-01-31", schedule)).toBe("2027-02-27");
+    expect(periodLastDay("2027-02-28", schedule)).toBe("2027-03-14");
+  });
+});
+
 describe("periodStartFor", () => {
   it("keeps the day when rolling", () => {
     expect(periodStartFor("2026-11-20", "rolling")).toBe("2026-11-20");

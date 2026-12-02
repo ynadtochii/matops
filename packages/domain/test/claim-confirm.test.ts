@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   canMoveClaimStart,
   claimStartDay,
+  claimStartMin,
   claimStartProblem,
 } from "../src/claim-confirm";
 
@@ -69,5 +70,14 @@ describe("claimStartProblem", () => {
     expect(claimStartProblem({ ...ok, startsOn: "2026-10-15" })).toBe(
       "too_early",
     );
+  });
+
+  it("reaches one full period back when weeks are longer than a month", () => {
+    const long = { ...ok, periodWeeks: 8 };
+    expect(claimStartProblem({ ...long, startsOn: "2026-09-21" })).toBeNull();
+    expect(claimStartProblem({ ...long, startsOn: "2026-09-20" })).toBe(
+      "too_early",
+    );
+    expect(claimStartMin("2026-11-16", 2)).toBe("2026-10-16");
   });
 });

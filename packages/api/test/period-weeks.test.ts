@@ -95,16 +95,15 @@ describe("rolling periods of N weeks (ADR 168)", () => {
     expect(policy.graceDays).toBe(5);
   });
 
-  it("refuses calendar months while the stored weeks stay", async () => {
-    expect(
-      await rejectionCode(
-        owner().accessPlan.setPolicy({
-          graceDays: 7,
-          calendarTimeZone: "UTC",
-          periodMode: "monthly",
-        }),
-      ),
-    ).toBe("BAD_REQUEST");
+  it("clears the stored weeks when an old client picks calendar months", async () => {
+    await owner().accessPlan.setPolicy({
+      graceDays: 7,
+      calendarTimeZone: "UTC",
+      periodMode: "monthly",
+    });
+    const policy = await owner().accessPlan.policy();
+    expect(policy.periodMode).toBe("monthly");
+    expect(policy.periodWeeks).toBeNull();
   });
 
   it("leaves a running membership on 4 weeks when the gym moves to months", async () => {
@@ -120,5 +119,20 @@ describe("rolling periods of N weeks (ADR 168)", () => {
     expect(await weeksOf(id)).toBeNull();
     const [second] = await owner().accessPlan.forUser({ userId: SECOND });
     expect(second?.nextPaymentOn).toBe("2027-01-02");
+  });
+
+  it("exports each membership's weeks under a matching header", async () => {
+    const started = await owner().dataTransfer.startExport();
+    const headers =
+      started.datasets.find((d) => d.dataset === "memberships")?.headers ?? [];
+    const page = await owner().dataTransfer.exportPage({
+      dataset: "memberships",
+      exportedAt: "2100-01-01T00:00:00.000Z",
+      limit: 500,
+    });
+    const [first] = await owner().accessPlan.forUser({ userId: FIRST });
+    const row = page.rows.find((r) => r[0] === first?.id);
+    expect(row).toHaveLength(headers.length);
+    expect(row?.[headers.indexOf("period_weeks")]).toBe(4);
   });
 });
