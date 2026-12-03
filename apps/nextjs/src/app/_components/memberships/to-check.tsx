@@ -28,10 +28,6 @@ export function useToCheckCount(enabled: boolean) {
     ...trpc.accessPlan.claims.queryOptions(),
     enabled,
   });
-  const uncovered = useQuery({
-    ...trpc.accessPlan.uncovered.queryOptions(),
-    enabled,
-  });
   const review = useQuery({
     ...trpc.accessPlan.bookingsToReview.queryOptions({ limit: 50 }),
     enabled,
@@ -40,9 +36,8 @@ export function useToCheckCount(enabled: boolean) {
     count:
       (card.data?.length ?? 0) +
       (claims.data?.length ?? 0) +
-      (uncovered.data?.total ?? 0) +
       (review.data?.items.length ?? 0),
-    loaded: ![card, claims, uncovered, review].some((q) => q.isPending),
+    loaded: ![card, claims, review].some((q) => q.isPending),
   };
 }
 
@@ -54,7 +49,6 @@ export function PaymentsToCheck() {
       <Eyebrow>Payments to check</Eyebrow>
       <ClaimsWaiting />
       <CardPaymentsToCheck />
-      <UncoveredQueue />
       <BookingAccessQueue />
     </div>
   );
@@ -367,59 +361,6 @@ function BookingAccessQueue() {
           Showing the first 50. Fix these to see the rest.
         </p>
       )}
-    </section>
-  );
-}
-
-/**
- * Who is training on a branch that runs on memberships, holding nothing that
- * covers them (spec FP8).
- *
- * Grouped by branch because that is how the work is done: an owner clears one
- * mat, then the next. A gym with nobody uncovered draws nothing at all, since
- * the block exists to name work rather than to report a clean state.
- */
-function UncoveredQueue() {
-  const trpc = useTRPC();
-  const uncovered = useQuery(trpc.accessPlan.uncovered.queryOptions());
-
-  if (uncovered.isPending) return <SkeletonRows rows={2} inList />;
-  if (uncovered.isError)
-    return (
-      <ErrorState
-        label="membership access"
-        onRetry={() => void uncovered.refetch()}
-      />
-    );
-  if (uncovered.data.total === 0) return null;
-
-  return (
-    <section className="flex min-w-0 flex-col gap-4">
-      <SectionHeading count={uncovered.data.total}>
-        Missing memberships
-      </SectionHeading>
-      <p className="text-muted-foreground -mt-2 text-sm">
-        These people need a plan that covers the branch where they train.
-      </p>
-      <ul className={LIST}>
-        {uncovered.data.groups.map((g) => (
-          <li key={g.entityId} className="flex flex-col gap-0.5 px-4 py-3">
-            <span className="text-sm font-medium">{g.entityName}</span>
-            <span className="text-muted-foreground text-sm">
-              {g.people.map((p, i) => (
-                <span key={p.personId}>
-                  {i > 0 && ", "}
-                  {p.name}
-                </span>
-              ))}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="text-muted-foreground text-sm">
-        They see a banner asking them to choose a plan. You can also assign one
-        from their profile.
-      </p>
     </section>
   );
 }

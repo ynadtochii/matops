@@ -38,3 +38,8 @@ No migration. `accessPlan.monthBoard` stays, because Plans and tests still read 
 - **Lighter read.** `membership.members` calls `loadMonthBoard(db, { payOnly: true })`, which skips the coverage and due date change reads, and indexes rows by person once.
 - **Pure rules.** `payMatches` and `paySummary` live in `packages/domain/src/member-pay.ts`, with tests.
 - `/memberships?tab=` given twice uses the first value.
+
+## Addendum, 2026-12-03: missing memberships are not requests
+
+- **Problem.** Payments to check listed every active student with no covering membership, and the Requests count and the Students badge counted them. At the live academy that put 13 students under Requests who had asked for nothing, so the tab and badge read as 13 waiting requests.
+- **Decision.** Missing memberships leave Payments to check, the Requests tab count (`useToCheckCount`) and the badge (`readPaymentsToCheckCount`). Members already lists these students under **No membership** (`?pay=none`) and counts them in its summary, so nothing is lost. Plans, Setup still names them. This replaces "active students with no covering membership" in the One badge rule above.

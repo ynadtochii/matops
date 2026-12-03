@@ -56,10 +56,7 @@ import {
   studentRosterOf,
   nameByUser as userNames,
 } from "../members";
-import {
-  bookingsNeedingReview,
-  loadRosterStanding,
-} from "../membership-access";
+import { bookingsNeedingReview } from "../membership-access";
 import {
   branchManagerProcedure,
   organizationMemberIdentityProcedure,
@@ -239,31 +236,13 @@ async function readPaymentsToCheckCount(
             isNull(cardPayment.dismissedAt),
           ),
         );
-      const active = (
-        await studentRosterOf({ academyId: entityId, db })
-      ).filter((m) => m.status === "active");
-      const standing = await loadRosterStanding(db, {
-        entityId,
-        people: active.map((m) => ({
-          userId: m.userId,
-          status: m.status,
-          role: m.role,
-        })),
-        now,
-      });
-      const uncovered = active.filter(
-        (m) => !standing.get(m.userId)?.covered,
-      ).length;
       const review = await bookingsNeedingReview(db, {
         entityId,
         now,
         limit: 50,
       });
       return (
-        (claims?.count ?? 0) +
-        Math.min(card?.count ?? 0, 50) +
-        uncovered +
-        review.length
+        (claims?.count ?? 0) + Math.min(card?.count ?? 0, 50) + review.length
       );
     },
     baseDb,
