@@ -68,6 +68,15 @@ import {
 
 const PLAN_FROZEN = "An archived plan cannot be changed. Restore it first.";
 
+function requirePeriodPlan(plan: PlanRow) {
+  if (plan.kind === "pack") {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message: "A class pack has no discount, minimum or class limit.",
+    });
+  }
+}
+
 const UNKNOWN_BRANCH = "One of those branches is not yours";
 
 const TARGET_ARCHIVED_DEPENDENCY =
@@ -310,6 +319,10 @@ export const planCatalogProcedures = {
         discount: planRule(p),
         minPeriods: p.minPeriods,
         classesPerPeriod: p.classesPerPeriod,
+        pack:
+          p.kind === "pack" && p.packClasses !== null && p.packWeeks !== null
+            ? { classes: p.packClasses, weeks: p.packWeeks }
+            : null,
         periodWeeks: periodMode === "rolling" ? periodWeeks : null,
         methodsOff: methodsOff
           .filter((o) => o.planId === p.id)
@@ -345,6 +358,12 @@ export const planCatalogProcedures = {
           message: "Only the owner sets a minimum.",
         });
       }
+      if (input.pack && !isOwner(ctx.orgMembership)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the owner adds a class pack.",
+        });
+      }
       const [made] = await ctx.db
         .insert(accessPlan)
         .values({
@@ -357,6 +376,9 @@ export const planCatalogProcedures = {
           discountPercent: input.discount?.percent ?? null,
           discountMonthMinor: input.discount?.monthMinor ?? null,
           minPeriods: input.minPeriods,
+          kind: input.pack ? "pack" : "period",
+          packClasses: input.pack?.classes ?? null,
+          packWeeks: input.pack?.weeks ?? null,
         })
         .returning({ id: accessPlan.id });
       if (!made) {
@@ -516,6 +538,7 @@ export const planCatalogProcedures = {
     .input(SetPlanDiscountSchema)
     .mutation(async ({ ctx, input }) => {
       const plan = await loadPlan(ctx.db, input.planId);
+      requirePeriodPlan(plan);
       if (input.rule) {
         const { month } = await currentMonthOf(ctx.db);
         const prices = await ctx.db
@@ -544,7 +567,7 @@ export const planCatalogProcedures = {
   setMinPeriods: organizationOwnerProcedure
     .input(SetPlanMinPeriodsSchema)
     .mutation(async ({ ctx, input }) => {
-      await loadPlan(ctx.db, input.planId);
+      requirePeriodPlan(await loadPlan(ctx.db, input.planId));
       await ctx.db
         .update(accessPlan)
         .set({ minPeriods: input.minPeriods })
@@ -555,7 +578,7 @@ export const planCatalogProcedures = {
   setClassLimit: organizationOwnerProcedure
     .input(SetPlanClassLimitSchema)
     .mutation(async ({ ctx, input }) => {
-      await loadPlan(ctx.db, input.planId);
+      requirePeriodPlan(await loadPlan(ctx.db, input.planId));
       await ctx.db
         .update(accessPlan)
         .set({ classesPerPeriod: input.classesPerPeriod })

@@ -60,6 +60,7 @@ import {
   membershipBanner,
   membershipBannerText,
   monthOf,
+  packEndsOn,
   paidUntil,
   payDeadline,
   paymentDay,
@@ -140,19 +141,24 @@ const MEMBERSHIP_NOT_ACTIVE =
 async function moveStartTo(
   db: TenantTx,
   locked: Awaited<ReturnType<typeof lockAssignmentsOf>>,
-  assignment: { id: string; planId: string; endMonth: string | null },
+  assignment: {
+    id: string;
+    planId: string;
+    endMonth: string | null;
+    packWeeks: number | null;
+  },
   startMonth: string,
   startsOn = startMonth,
 ) {
+  const endMonth = assignment.packWeeks
+    ? packEndsOn(startMonth, assignment.packWeeks)
+    : assignment.endMonth;
   const clash = locked.some(
     (a) =>
       a.id !== assignment.id &&
       a.planId === assignment.planId &&
       a.status !== "cancelled" &&
-      periodsOverlap(a, {
-        startMonth,
-        endMonth: assignment.endMonth,
-      }),
+      periodsOverlap(a, { startMonth, endMonth }),
   );
   if (clash) {
     throw new TRPCError({
@@ -163,8 +169,9 @@ async function moveStartTo(
   }
   await db
     .update(accessAssignment)
-    .set({ startMonth, startsOn })
+    .set({ startMonth, startsOn, endMonth })
     .where(eq(accessAssignment.id, assignment.id));
+  return endMonth;
 }
 
 /**
@@ -177,7 +184,7 @@ async function placeRecordedMonths(
     organizationId: string;
     session: { user: { id: string } };
   },
-  assignment: { id: string; personId: string },
+  assignment: { id: string; personId: string; packWeeks: number | null },
   paidOn: string,
   input: { today: string; mode: PeriodMode; note: string | undefined },
 ): Promise<string> {
@@ -214,6 +221,7 @@ async function placeRecordedMonths(
     taken: new Set(taken.map((row) => row.month)),
     anyConfirmed: taken.some((row) => row.status === "confirmed"),
     declined: hold !== undefined,
+    pack: assignment.packWeeks !== null,
   });
   if (start.problem !== null) {
     throw new TRPCError({
@@ -226,7 +234,10 @@ async function placeRecordedMonths(
   }
   if (start.move === "none") return start.first;
 
-  const from = start.move === "anchor" ? periodOf(paidOn, source) : start.first;
+  const from =
+    start.move === "anchor"
+      ? periodOf(paidOn, source)
+      : earliestKey([start.first], source.startMonth);
   let schedule: PeriodSchedule;
   if (start.move === "anchor") {
     const anchors = withAnchorChange(source, { from, anchor: paidOn });
@@ -242,8 +253,14 @@ async function placeRecordedMonths(
       .where(eq(accessAssignment.id, assignment.id));
     schedule = { ...source, ...anchors };
   } else {
-    await moveStartTo(ctx.db, locked, source, start.first, paidOn);
-    schedule = { ...source, startMonth: start.first };
+    const endMonth = await moveStartTo(
+      ctx.db,
+      locked,
+      { ...source, packWeeks: assignment.packWeeks },
+      start.first,
+      paidOn,
+    );
+    schedule = { ...source, startMonth: start.first, endMonth };
   }
   const dropped = await dropStaleUnpaidMonths(
     ctx.db,
@@ -282,6 +299,8 @@ const RECORD_START_PROBLEM: Record<RecordStartProblem, string> = {
     "A later period is already paid or waiting for a check. Discard that purchase first, or pick a later day.",
   payment_declined:
     "A payment on this membership was declined. Resolve it first.",
+  pack_paid:
+    "This class pack is already paid or waiting for a check. A new pack starts after it ends.",
 };
 
 async function requireProof(
@@ -820,9 +839,11 @@ export const monthPaymentProcedures = {
           assigningEntityId: accessAssignment.assigningEntityId,
           accountUserId: person.accountUserId,
           userId: accessAssignment.personId,
+          packWeeks: accessPlan.packWeeks,
         })
         .from(accessAssignment)
         .innerJoin(person, eq(person.id, accessAssignment.personId))
+        .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
         .where(
           and(
             eq(accessAssignment.id, input.assignmentId),
@@ -1000,6 +1021,7 @@ export const monthPaymentProcedures = {
         discountFromMonths: accessPlan.discountFromMonths,
         discountPercent: accessPlan.discountPercent,
         discountMonthMinor: accessPlan.discountMonthMinor,
+        packWeeks: accessPlan.packWeeks,
         personId: accessAssignment.personId,
         userId: accessAssignment.personId,
         startMonth: accessAssignment.startMonth,
@@ -1136,7 +1158,7 @@ export const monthPaymentProcedures = {
                 discountMonthMinor,
               }),
               schedule: period,
-              maxMonths: MAX_UPFRONT_MONTHS,
+              maxMonths: r.packWeeks ? 1 : MAX_UPFRONT_MONTHS,
             },
             monthLabel: periodLabel(r.month, period),
             purchase:
@@ -1876,26 +1898,27 @@ export const monthPaymentProcedures = {
         paidUntil: until,
         paidUntilLabel: until ? formatDay(periodLastDay(until, m)) : null,
         validUntil: until ? periodLastDay(until, m) : null,
-        upfront: amount
-          ? {
-              firstMonth,
-              firstMonthLabel: formatDay(firstMonth),
-              periods: periodsFrom(firstMonth, m, MAX_UPFRONT_MONTHS).map(
-                (start) => ({
-                  start,
-                  lastDayLabel: formatDay(periodLastDay(start, m)),
-                }),
-              ),
-              monthlyMinor: amount.priceMinor,
-              currency: amount.currency,
-              rule: plan ? planRule(plan) : null,
-              minMonths: lowestPeriods(
-                plan?.minPeriods ?? 1,
-                paid.has(m.assignmentId),
-              ),
-              maxMonths: MAX_UPFRONT_MONTHS,
-            }
-          : null,
+        upfront:
+          amount && m.packClasses === null
+            ? {
+                firstMonth,
+                firstMonthLabel: formatDay(firstMonth),
+                periods: periodsFrom(firstMonth, m, MAX_UPFRONT_MONTHS).map(
+                  (start) => ({
+                    start,
+                    lastDayLabel: formatDay(periodLastDay(start, m)),
+                  }),
+                ),
+                monthlyMinor: amount.priceMinor,
+                currency: amount.currency,
+                rule: plan ? planRule(plan) : null,
+                minMonths: lowestPeriods(
+                  plan?.minPeriods ?? 1,
+                  paid.has(m.assignmentId),
+                ),
+                maxMonths: MAX_UPFRONT_MONTHS,
+              }
+            : null,
       };
     };
     const links = memberships.length
@@ -2028,14 +2051,17 @@ export const monthPaymentProcedures = {
           paymentDayLabel: paymentDayLabel(paymentDay(m)),
           warning: ctx.entity.membershipEnforcedAt ? m.warning : null,
           reference: paymentReference(ctx.session.user.name, m.assignmentId),
-          cardPaymentUrl: cardLink(
-            rowForMonth(
-              links.filter((l) => l.assignmentId === m.assignmentId),
-              m.month,
-            )?.paymentLinkUrl,
-            m.assignmentId,
-            m.month,
-          ),
+          cardPaymentUrl:
+            m.packClasses !== null
+              ? null
+              : cardLink(
+                  rowForMonth(
+                    links.filter((l) => l.assignmentId === m.assignmentId),
+                    m.month,
+                  )?.paymentLinkUrl,
+                  m.assignmentId,
+                  m.month,
+                ),
           next:
             change && next
               ? {

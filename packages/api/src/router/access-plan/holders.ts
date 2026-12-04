@@ -42,6 +42,7 @@ import {
   isStaffRole,
   localDateISO,
   lowestPeriods,
+  packEndsOn,
   paidUntil,
   paymentDateProblem,
   paymentDay,
@@ -195,12 +196,19 @@ export async function assignOne(
   // month in calendar months (ADR 167).
   const calendar = await currentMonthOf(ctx.db);
   const { today, periodMode } = calendar;
-  const periodWeeks = periodMode === "rolling" ? calendar.periodWeeks : null;
+  const periodWeeks =
+    plan.packWeeks ?? (periodMode === "rolling" ? calendar.periodWeeks : null);
   const startMonth =
-    input.startMonth ?? periodStartFor(input.startsOn ?? today, periodMode);
+    input.startMonth ??
+    (plan.packWeeks
+      ? (input.startsOn ?? today)
+      : periodStartFor(input.startsOn ?? today, periodMode));
   const startsOn =
     input.startsOn ??
     (joinsToday(startMonth, today, periodWeeks) ? today : startMonth);
+  const endMonth = plan.packWeeks
+    ? packEndsOn(startMonth, plan.packWeeks)
+    : null;
 
   const periods = await lockAssignmentsOf(
     ctx.db,
@@ -247,7 +255,7 @@ export async function assignOne(
       restored = true;
     }
   } else {
-    requireNoOverlap(periods, plan.id, { startMonth, endMonth: null });
+    requireNoOverlap(periods, plan.id, { startMonth, endMonth });
     const [made] = await ctx.db
       .insert(accessAssignment)
       .values({
@@ -257,6 +265,7 @@ export async function assignOne(
         assigningEntityId: input.assigningEntityId ?? null,
         startMonth,
         startsOn,
+        endMonth,
         periodWeeks,
         assignedBy: ctx.session.user.id,
       })
@@ -795,6 +804,7 @@ export const planHolderProcedures = {
           planName: accessPlan.name,
           archived: accessPlan.archivedAt,
           minPeriods: accessPlan.minPeriods,
+          packClasses: accessPlan.packClasses,
           status: accessAssignment.status,
           startMonth: accessAssignment.startMonth,
           startsOn: accessAssignment.startsOn,
@@ -932,6 +942,7 @@ export const planHolderProcedures = {
           planName: r.planName,
           planArchived: r.archived !== null,
           lowestPeriods: lowestPeriods(r.minPeriods, paid.has(r.id)),
+          packClasses: r.packClasses,
           status: r.status,
           startMonth: r.startMonth,
           endMonth: r.endMonth,

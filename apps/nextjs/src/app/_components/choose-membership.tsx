@@ -23,6 +23,7 @@ import {
   formatDay,
   formatMoney,
   minimumPeriodsLabel,
+  packLabel,
   paymentMethodUsesReference,
   periodsLabel,
   perPeriodLabel,
@@ -212,7 +213,7 @@ function PlanPicker({
                     {formatMoney(plan.amount.priceMinor, plan.amount.currency)}
                     <span className="text-muted-foreground text-sm font-normal">
                       {" "}
-                      {perPeriodLabel(periodWeeks)}
+                      {plan.pack ? "once" : perPeriodLabel(periodWeeks)}
                     </span>
                   </p>
                 )}
@@ -220,6 +221,12 @@ function PlanPicker({
               {plan.description && (
                 <p className="text-muted-foreground text-sm whitespace-pre-wrap">
                   {plan.description}
+                </p>
+              )}
+              {plan.pack && (
+                <p className="text-sm">
+                  {packLabel(plan.pack.classes, plan.pack.weeks)} from the day
+                  you pay
                 </p>
               )}
               {plan.minPeriods > 1 && (

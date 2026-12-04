@@ -13,9 +13,11 @@ import {
   formatMoney,
   formatMonth,
   MAX_CLASSES_PER_PERIOD,
+  MAX_PACK_WEEKS,
   MAX_UPFRONT_MONTHS,
   minimumPeriodsLabel,
   nextMonth,
+  packLabel,
   periodNoun,
   periodsLabel,
   perPeriodLabel,
@@ -214,7 +216,7 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
     !plan.archived &&
     priced &&
     !plan.staffOnly &&
-    !plan.paymentLinkUrl &&
+    (!plan.paymentLinkUrl || plan.pack) &&
     methodsOn.length === 0;
 
   return (
@@ -244,7 +246,9 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
                 {formatMoney(plan.priceMinor ?? 0, plan.currency ?? "EUR")}
                 <span className="text-muted-foreground text-sm">
                   {" "}
-                  {perPeriodLabel(plan.periodWeeks)}
+                  {plan.pack
+                    ? `for ${packLabel(plan.pack.classes, plan.pack.weeks)}`
+                    : perPeriodLabel(plan.periodWeeks)}
                 </span>
               </span>
             ) : (
@@ -285,7 +289,7 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {owner && !plan.archived && priced && (
+              {owner && !plan.archived && priced && !plan.pack && (
                 <DropdownMenuItem onSelect={() => setLinking(true)}>
                   {plan.paymentLinkUrl
                     ? "Change card payment link"
@@ -329,17 +333,19 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
             <>
               <dt className="text-muted-foreground">Ways to pay</dt>
               <dd className="flex flex-wrap gap-2">
-                <MethodChip
-                  icon={METHOD_ICONS.card}
-                  label="Card"
-                  on={Boolean(plan.paymentLinkUrl)}
-                  hint={
-                    plan.paymentLinkUrl
-                      ? "Change card payment link"
-                      : "Add a Stripe link to take cards"
-                  }
-                  onClick={owner ? () => setLinking(true) : undefined}
-                />
+                {!plan.pack && (
+                  <MethodChip
+                    icon={METHOD_ICONS.card}
+                    label="Card"
+                    on={Boolean(plan.paymentLinkUrl)}
+                    hint={
+                      plan.paymentLinkUrl
+                        ? "Change card payment link"
+                        : "Add a Stripe link to take cards"
+                    }
+                    onClick={owner ? () => setLinking(true) : undefined}
+                  />
+                )}
                 {methods.map((m) => {
                   const on = !plan.methodsOff.includes(m.id);
                   return (
@@ -372,79 +378,97 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
                   );
                 })}
               </dd>
+            </>
+          )}
 
-              <dt className="text-muted-foreground">Pay ahead</dt>
-              <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span>
-                  {plan.discount
-                    ? upfrontRuleLabel(
-                        plan.discount,
-                        plan.currency ?? "EUR",
-                        plan.periodWeeks,
-                      )
-                    : `Same price for every ${periodNoun(plan.periodWeeks)}`}
-                </span>
-                {owner && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="-my-1"
-                    onClick={() => setDiscounting(true)}
-                  >
-                    {plan.discount ? "Change" : "Add a discount"}
-                  </Button>
-                )}
+          {plan.pack ? (
+            <>
+              <dt className="text-muted-foreground">Class pack</dt>
+              <dd>
+                {packLabel(plan.pack.classes, plan.pack.weeks)} from the day it
+                is paid
               </dd>
+            </>
+          ) : (
+            <>
+              {priced && (
+                <>
+                  <dt className="text-muted-foreground">Pay ahead</dt>
+                  <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span>
+                      {plan.discount
+                        ? upfrontRuleLabel(
+                            plan.discount,
+                            plan.currency ?? "EUR",
+                            plan.periodWeeks,
+                          )
+                        : `Same price for every ${periodNoun(plan.periodWeeks)}`}
+                    </span>
+                    {owner && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="-my-1"
+                        onClick={() => setDiscounting(true)}
+                      >
+                        {plan.discount ? "Change" : "Add a discount"}
+                      </Button>
+                    )}
+                  </dd>
+
+                  <dt className="text-muted-foreground">
+                    {owner ? (
+                      <label htmlFor={`plan-min-${plan.id}`}>
+                        First payment
+                      </label>
+                    ) : (
+                      "First payment"
+                    )}
+                  </dt>
+                  <dd>
+                    {owner ? (
+                      <Select
+                        id={`plan-min-${plan.id}`}
+                        value={plan.minPeriods}
+                        disabled={minPeriods.isPending}
+                        onChange={(e) =>
+                          minPeriods.mutate({
+                            planId: plan.id,
+                            minPeriods: Number(e.target.value),
+                          })
+                        }
+                      >
+                        {Array.from({ length: MAX_UPFRONT_MONTHS }, (_, i) => (
+                          <option key={i + 1} value={i + 1}>
+                            {minimumPeriodsLabel(i + 1, plan.periodWeeks) ??
+                              `Any length, from 1 ${periodNoun(plan.periodWeeks)}`}
+                          </option>
+                        ))}
+                      </Select>
+                    ) : (
+                      (minimumPeriodsLabel(plan.minPeriods, plan.periodWeeks) ??
+                      `Any length, from 1 ${periodNoun(plan.periodWeeks)}`)
+                    )}
+                  </dd>
+                </>
+              )}
 
               <dt className="text-muted-foreground">
                 {owner ? (
-                  <label htmlFor={`plan-min-${plan.id}`}>First payment</label>
+                  <label htmlFor={`plan-classes-${plan.id}`}>Classes</label>
                 ) : (
-                  "First payment"
+                  "Classes"
                 )}
               </dt>
               <dd>
                 {owner ? (
-                  <Select
-                    id={`plan-min-${plan.id}`}
-                    value={plan.minPeriods}
-                    disabled={minPeriods.isPending}
-                    onChange={(e) =>
-                      minPeriods.mutate({
-                        planId: plan.id,
-                        minPeriods: Number(e.target.value),
-                      })
-                    }
-                  >
-                    {Array.from({ length: MAX_UPFRONT_MONTHS }, (_, i) => (
-                      <option key={i + 1} value={i + 1}>
-                        {minimumPeriodsLabel(i + 1, plan.periodWeeks) ??
-                          `Any length, from 1 ${periodNoun(plan.periodWeeks)}`}
-                      </option>
-                    ))}
-                  </Select>
+                  <ClassLimitField key={plan.classesPerPeriod} plan={plan} />
                 ) : (
-                  (minimumPeriodsLabel(plan.minPeriods, plan.periodWeeks) ??
-                  `Any length, from 1 ${periodNoun(plan.periodWeeks)}`)
+                  classLimitLabel(plan.classesPerPeriod, plan.periodWeeks)
                 )}
               </dd>
             </>
           )}
-
-          <dt className="text-muted-foreground">
-            {owner ? (
-              <label htmlFor={`plan-classes-${plan.id}`}>Classes</label>
-            ) : (
-              "Classes"
-            )}
-          </dt>
-          <dd>
-            {owner ? (
-              <ClassLimitField key={plan.classesPerPeriod} plan={plan} />
-            ) : (
-              classLimitLabel(plan.classesPerPeriod, plan.periodWeeks)
-            )}
-          </dd>
         </dl>
       )}
 
@@ -1108,6 +1132,9 @@ export function NewPlanDialog({
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("EUR");
   const [discounted, setDiscounted] = useState(false);
+  const [isPack, setIsPack] = useState(false);
+  const [packClasses, setPackClasses] = useState("10");
+  const [packWeeks, setPackWeeks] = useState("12");
   const draft = useDiscountDraft(null);
   const [error, setError] = useState<string | null>(null);
   const [discountProblemText, setDiscountProblemText] = useState<string | null>(
@@ -1127,6 +1154,7 @@ export function NewPlanDialog({
         setDescription("");
         setPrice("");
         setDiscounted(false);
+        setIsPack(false);
         setError(null);
         setDiscountProblemText(null);
         onOpenChange(false);
@@ -1148,7 +1176,9 @@ export function NewPlanDialog({
             // together or not at all, which is what the schema and the column
             // both say (ADR 128).
             const typed = price.trim();
-            const withDiscount = owner && discounted && monthly !== null;
+            const pack = owner && isPack;
+            const withDiscount =
+              owner && !pack && discounted && monthly !== null;
             const problem = withDiscount
               ? discountError(draft, monthly, currency, weeks)
               : null;
@@ -1162,12 +1192,17 @@ export function NewPlanDialog({
                 typed === "" ? undefined : Math.round(parseFloat(typed) * 100),
               currency: typed === "" ? undefined : currency,
               discount: withDiscount && draft.rule ? draft.rule : undefined,
+              pack: pack
+                ? { classes: Number(packClasses), weeks: Number(packWeeks) }
+                : undefined,
             });
             if (!parsed.success) {
               setError(
-                typed === ""
-                  ? "Give the plan a name of 1-80 characters."
-                  : "Check the name, and give the price as a number.",
+                pack && parsed.error.issues.some((i) => i.path[0] === "pack")
+                  ? `Give the pack 1 to ${MAX_CLASSES_PER_PERIOD} classes and 1 to ${MAX_PACK_WEEKS} weeks.`
+                  : typed === ""
+                    ? "Give the plan a name of 1-80 characters."
+                    : "Check the name, and give the price as a number.",
               );
               return;
             }
@@ -1201,9 +1236,62 @@ export function NewPlanDialog({
               onChange={(e) => setDescription(e.target.value)}
             />
           </div>
+          {owner && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="plan-kind">Type</Label>
+              <Select
+                id="plan-kind"
+                value={isPack ? "pack" : "period"}
+                onChange={(e) => setIsPack(e.target.value === "pack")}
+              >
+                <option value="period">Membership, paid each period</option>
+                <option value="pack">Class pack, paid once</option>
+              </Select>
+            </div>
+          )}
+          {owner && isPack && (
+            <div className="flex gap-3">
+              <div className="flex flex-1 flex-col gap-2">
+                <Label htmlFor="plan-pack-classes">Classes</Label>
+                <Input
+                  id="plan-pack-classes"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={MAX_CLASSES_PER_PERIOD}
+                  step={1}
+                  value={packClasses}
+                  onChange={(e) => {
+                    setPackClasses(e.target.value);
+                    setError(null);
+                  }}
+                />
+              </div>
+              <div className="flex flex-1 flex-col gap-2">
+                <Label htmlFor="plan-pack-weeks">Valid for weeks</Label>
+                <Input
+                  id="plan-pack-weeks"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={MAX_PACK_WEEKS}
+                  step={1}
+                  value={packWeeks}
+                  onChange={(e) => {
+                    setPackWeeks(e.target.value);
+                    setError(null);
+                  }}
+                />
+              </div>
+            </div>
+          )}
           <div className="flex gap-3">
             <div className="flex flex-1 flex-col gap-2">
-              <Label htmlFor="plan-price">Price {perPeriodLabel(weeks)}</Label>
+              <Label htmlFor="plan-price">
+                {owner && isPack
+                  ? "Price for the pack"
+                  : `Price ${perPeriodLabel(weeks)}`}
+              </Label>
               <Input
                 id="plan-price"
                 value={price}
@@ -1228,7 +1316,7 @@ export function NewPlanDialog({
               />
             </div>
           </div>
-          {owner && (
+          {owner && !isPack && (
             <div className="border-border flex flex-col gap-4 border-t pt-4">
               <label className="flex items-start gap-2 text-sm">
                 <Checkbox

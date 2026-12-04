@@ -106,6 +106,7 @@ interface MembershipAccess {
   assignments: ApplicableAssignment[];
   sessionAssignments: HeldAssignment[];
   accessSource: "staff" | "membership" | null;
+  packEndedOn: string | null;
 }
 
 interface AccessQuery {
@@ -139,6 +140,7 @@ export async function loadMembershipAccess(
       assignments: [],
       sessionAssignments: [],
       accessSource: "staff",
+      packEndedOn: null,
     };
   }
   const sessionAt = input.sessionAt ?? input.now;
@@ -159,8 +161,10 @@ export async function loadMembershipAccess(
       earlierAnchors: accessAssignment.earlierAnchors,
       periodWeeks: accessAssignment.periodWeeks,
       createdAt: accessAssignment.createdAt,
+      packWeeks: accessPlan.packWeeks,
     })
     .from(accessAssignment)
+    .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
     .where(personId ? eq(accessAssignment.personId, personId) : sql`false`);
 
   if (held.length === 0) {
@@ -176,6 +180,7 @@ export async function loadMembershipAccess(
       assignments: [],
       sessionAssignments: [],
       accessSource: null,
+      packEndedOn: null,
     };
   }
 
@@ -308,6 +313,21 @@ export async function loadMembershipAccess(
     )
       ? "membership"
       : null,
+    packEndedOn:
+      held
+        .flatMap((a) =>
+          a.packWeeks !== null &&
+          a.status === "active" &&
+          a.endMonth !== null &&
+          a.endMonth <= sessionDay &&
+          coverage.some(
+            (c) => c.planId === a.planId && c.entityId === input.entityId,
+          )
+            ? [a.endMonth]
+            : [],
+        )
+        .sort()
+        .at(-1) ?? null,
   };
 }
 

@@ -147,3 +147,38 @@ describe("classes per period", () => {
     }
   });
 });
+
+describe("class pack", () => {
+  const plan = {
+    name: "Ten classes",
+    priceMinor: 6000,
+    currency: "EUR",
+  };
+
+  it("accepts 1 to 999 classes over 1 to 52 weeks", () => {
+    for (const pack of [
+      { classes: 1, weeks: 1 },
+      { classes: 999, weeks: 52 },
+    ]) {
+      expect(CreateAccessPlanSchema.safeParse({ ...plan, pack }).success).toBe(
+        true,
+      );
+    }
+  });
+
+  it("refuses 0 classes, 53 weeks, a discount and a minimum", () => {
+    for (const extra of [
+      { pack: { classes: 0, weeks: 4 } },
+      { pack: { classes: 10, weeks: 53 } },
+      {
+        pack: { classes: 10, weeks: 4 },
+        discount: { fromMonths: 2, percent: 10, monthMinor: null },
+      },
+      { pack: { classes: 10, weeks: 4 }, minPeriods: 2 },
+    ]) {
+      expect(
+        CreateAccessPlanSchema.safeParse({ ...plan, ...extra }).success,
+      ).toBe(false);
+    }
+  });
+});
