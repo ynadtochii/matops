@@ -376,7 +376,11 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="text-foreground flex flex-wrap items-center gap-2 font-medium">
                   {h.planName}
-                  {h.status !== "active" && <Badge>{h.status}</Badge>}
+                  {h.status !== "active" && (
+                    <Badge>
+                      {h.status === "cancelled" ? "ended" : h.status}
+                    </Badge>
+                  )}
                 </span>
                 <span className="text-muted-foreground text-sm">
                   {h.entityIds.length === 0

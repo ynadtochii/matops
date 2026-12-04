@@ -57,6 +57,7 @@ export async function bookingGate(
     membership: { status: input.membership.status },
     now: new Date(),
     sessionAt: input.sessionAt,
+    classId: input.classId,
   });
   const verdict = accessAdmits(seen.now) ? seen.atSession : seen.now;
   const overLimit =

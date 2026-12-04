@@ -36,6 +36,7 @@ export interface ApplicableAssignment {
   held?: boolean;
   awaitingStaff?: boolean;
   paymentRequired?: boolean;
+  ended?: boolean;
   /** The first moment that is too late for that month. */
   deadline: Date;
 }
@@ -64,13 +65,22 @@ export function assignmentAdmits(
   );
 }
 
+export function membershipEnded(input: {
+  pack: { used: number; limit: number } | null;
+}): boolean {
+  return input.pack !== null && input.pack.used >= input.pack.limit;
+}
+
 /** The active memberships whose plan names this branch. */
 export function coveringAssignments<T extends ApplicableAssignment>(input: {
   entityId: string;
   assignments: T[];
 }): T[] {
   return input.assignments.filter(
-    (a) => a.status === "active" && a.entityIds.includes(input.entityId),
+    (a) =>
+      a.status === "active" &&
+      a.ended !== true &&
+      a.entityIds.includes(input.entityId),
   );
 }
 

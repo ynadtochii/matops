@@ -6,6 +6,7 @@ import {
   accessReason,
   coveringAssignments,
   membershipAccess,
+  membershipEnded,
 } from "../src/membership-access";
 
 const MAT = "e_mat";
@@ -224,5 +225,30 @@ describe("free membership months", () => {
         ],
       }),
     ).toBe("not-covered");
+  });
+});
+
+describe("membershipEnded", () => {
+  it("ends a pack with no classes left", () => {
+    expect(membershipEnded({ pack: { used: 2, limit: 2 } })).toBe(true);
+    expect(membershipEnded({ pack: { used: 3, limit: 2 } })).toBe(true);
+  });
+
+  it("keeps a pack with classes left and any period membership", () => {
+    expect(membershipEnded({ pack: { used: 1, limit: 2 } })).toBe(false);
+    expect(membershipEnded({ pack: null })).toBe(false);
+  });
+
+  it("stops an ended membership from covering the branch", () => {
+    const paidPack = holding({ id: "pack", paid: true, ended: true });
+    expect(ask({ assignments: [paidPack] })).toBe("not-covered");
+    expect(
+      ask({
+        assignments: [paidPack, holding({ id: "period", paid: true })],
+      }),
+    ).toBe("ok");
+    expect(
+      coveringAssignments({ entityId: MAT, assignments: [paidPack] }),
+    ).toEqual([]);
   });
 });
