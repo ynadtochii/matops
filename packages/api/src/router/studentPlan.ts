@@ -14,11 +14,12 @@ import {
   canSwapChosenPlan,
   isStaff,
   localDateISO,
+  membershipEnded,
   suspendedMembership,
 } from "@matops/domain";
 import { ChoosePlanSchema } from "@matops/validators";
 
-import { usedUpPacks } from "../class-limit";
+import { packClassCounts } from "../class-limit";
 import { staffOf } from "../members";
 import {
   enabledPaymentMethods,
@@ -96,14 +97,26 @@ export const studentPlanRouter = {
         });
       }
       const covered = covering.filter((m) => m.status === "active" && m.covers);
-      const usedUp = await usedUpPacks(ctx.db, {
+      const packs = await packClassCounts(ctx.db, {
         personId,
         accountUserId: ctx.session.user.id,
       });
-      const ended = covered
-        .filter((m) => usedUp.has(m.assignmentId))
-        .map((m) => m.assignmentId);
-      const current = covered.filter((m) => !usedUp.has(m.assignmentId));
+      const today = localDateISO(
+        now,
+        (await membershipCalendar(ctx.db)).timeZone,
+      );
+      const isEnded = (m: (typeof covered)[number]) =>
+        membershipEnded({
+          pack: packs.get(m.assignmentId) ?? null,
+          keep: {
+            until: m.membersKeepUntil,
+            startsOn: m.startsOn,
+            day: today,
+            periodPaid: m.paymentStatus !== "unpaid",
+          },
+        });
+      const ended = covered.filter(isEnded).map((m) => m.assignmentId);
+      const current = covered.filter((m) => !isEnded(m));
       const same = current.find((m) => m.planId === plan.id);
       if (same) return { assignmentId: same.assignmentId, created: false };
 

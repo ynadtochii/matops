@@ -367,6 +367,11 @@ export const SetPlanSaleDatesSchema = z
     "The first day on sale cannot be after the last day",
   );
 
+export const SetPlanKeepUntilSchema = z.object({
+  planId: z.uuid(),
+  membersKeepUntil: z.iso.date().nullable(),
+});
+
 export const SetPlanStaffOnlySchema = z.object({
   planId: z.uuid(),
   staffOnly: z.boolean(),

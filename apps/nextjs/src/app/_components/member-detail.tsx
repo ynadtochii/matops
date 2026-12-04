@@ -409,6 +409,12 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     Valid until {formatDay(h.validUntil)}
                   </span>
                 )}
+                {h.status === "active" && h.keepUntilLabel && (
+                  <span className="text-muted-foreground text-xs">
+                    Plan ends on {h.keepUntilLabel}. After that, they choose a
+                    new plan.
+                  </span>
+                )}
                 {h.packClasses !== null && (
                   <span className="text-muted-foreground text-xs">
                     Class pack of {h.packClasses}{" "}

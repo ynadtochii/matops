@@ -30,6 +30,7 @@ import {
   canPriceFrom,
   discountProblem,
   isOwner,
+  keepUntilDateProblem,
   monthOf,
   rowForMonth,
   saleState,
@@ -41,6 +42,7 @@ import {
   SetAccessPlanPriceSchema,
   SetPlanClassLimitSchema,
   SetPlanDiscountSchema,
+  SetPlanKeepUntilSchema,
   SetPlanMethodSchema,
   SetPlanMinPeriodsSchema,
   SetPlanPaymentLinkSchema,
@@ -262,6 +264,14 @@ function requireDiscount(rule: UpfrontRule, monthlyMinor: number | null) {
   }
 }
 
+function requireKeepUntilDate(
+  sale: { onSaleFrom: string | null; onSaleUntil: string | null },
+  until: string | null,
+) {
+  const problem = keepUntilDateProblem(sale, until);
+  if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
+}
+
 export const planCatalogProcedures = {
   /** The whole catalog, archived plans included, with their coverage. */
   list: organizationManagerProcedure.query(async ({ ctx }) => {
@@ -325,6 +335,7 @@ export const planCatalogProcedures = {
         classesPerPeriod: p.classesPerPeriod,
         onSaleFrom: p.onSaleFrom,
         onSaleUntil: p.onSaleUntil,
+        membersKeepUntil: p.membersKeepUntil,
         sale: saleState(p, today),
         pack:
           p.kind === "pack" && p.packClasses !== null && p.packWeeks !== null
@@ -596,10 +607,23 @@ export const planCatalogProcedures = {
   setSaleDates: organizationOwnerProcedure
     .input(SetPlanSaleDatesSchema)
     .mutation(async ({ ctx, input }) => {
-      await loadPlan(ctx.db, input.planId);
+      const plan = await loadPlan(ctx.db, input.planId);
+      requireKeepUntilDate(input, plan.membersKeepUntil);
       await ctx.db
         .update(accessPlan)
         .set({ onSaleFrom: input.onSaleFrom, onSaleUntil: input.onSaleUntil })
+        .where(eq(accessPlan.id, input.planId));
+      return { ok: true as const };
+    }),
+
+  setKeepUntil: organizationOwnerProcedure
+    .input(SetPlanKeepUntilSchema)
+    .mutation(async ({ ctx, input }) => {
+      const plan = await loadPlan(ctx.db, input.planId);
+      requireKeepUntilDate(plan, input.membersKeepUntil);
+      await ctx.db
+        .update(accessPlan)
+        .set({ membersKeepUntil: input.membersKeepUntil })
         .where(eq(accessPlan.id, input.planId));
       return { ok: true as const };
     }),

@@ -6,8 +6,12 @@ import {
   cashPaidOnEarliest,
   cashPaidOnProblem,
   choosablePlans,
+  keepUntilBookingReason,
+  keepUntilDateProblem,
+  keepUntilNotice,
   membershipBanner,
   membershipBannerText,
+  periodPayable,
   saleDatesLabel,
   saleState,
 } from "../src/student-membership";
@@ -96,6 +100,99 @@ describe("saleState", () => {
     expect(saleState(sale, "2026-11-04")).toBe("on");
     expect(saleState(sale, "2026-11-10")).toBe("on");
     expect(saleState(sale, "2026-11-11")).toBe("ended");
+  });
+});
+
+describe("periodPayable", () => {
+  const plan = {
+    onSaleFrom: null,
+    onSaleUntil: "2027-01-31",
+    membersKeepUntil: "2027-02-28",
+  };
+  const member = { startsOn: "2026-11-03" };
+
+  it("pays any period while the plan is on sale", () => {
+    expect(
+      periodPayable(plan, {
+        ...member,
+        periodStart: "2027-04-01",
+        today: "2027-01-31",
+      }),
+    ).toBe(true);
+  });
+
+  it("after the sale, pays only periods that start by the date", () => {
+    const today = "2027-02-01";
+    expect(
+      periodPayable(plan, { ...member, periodStart: "2027-02-28", today }),
+    ).toBe(true);
+    expect(
+      periodPayable(plan, { ...member, periodStart: "2027-03-01", today }),
+    ).toBe(false);
+  });
+
+  it("does not limit a plan with no date or a membership started after it", () => {
+    const today = "2027-03-05";
+    const periodStart = "2027-04-01";
+    expect(
+      periodPayable(
+        { ...plan, membersKeepUntil: null },
+        { ...member, periodStart, today },
+      ),
+    ).toBe(true);
+    expect(
+      periodPayable(plan, { startsOn: "2027-03-01", periodStart, today }),
+    ).toBe(true);
+  });
+
+  it("limits a plan whose sale has not started", () => {
+    expect(
+      periodPayable(
+        { ...plan, onSaleFrom: "2027-06-01", onSaleUntil: null },
+        { ...member, periodStart: "2027-03-01", today: "2027-02-01" },
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("keepUntilNotice", () => {
+  it("names the plan and the last day", () => {
+    expect(keepUntilNotice("Founders", "2027-02-28")).toBe(
+      "Your plan, Founders, ends on 28 Feb 2027. After that, choose a new plan.",
+    );
+  });
+});
+
+describe("keepUntilBookingReason", () => {
+  it("asks for payment when the class period can still be paid", () => {
+    expect(keepUntilBookingReason("2027-01-31", true)).toBe(
+      "Your plan ends on 31 Jan 2027. Pay for the period of this class to book it.",
+    );
+  });
+
+  it("names the last day when it cannot", () => {
+    expect(keepUntilBookingReason("2027-01-31", false)).toBe(
+      "Your plan ends on 31 Jan 2027. You can book classes up to that day.",
+    );
+  });
+});
+
+describe("keepUntilDateProblem", () => {
+  const sale = { onSaleFrom: null, onSaleUntil: "2027-01-31" };
+
+  it("refuses a day before the last day on sale", () => {
+    expect(keepUntilDateProblem(sale, "2027-01-30")).toBe(
+      "Members keep it until cannot be before the last day on sale.",
+    );
+  });
+
+  it("allows the last day on sale, a later day, no day or no sale end", () => {
+    expect(keepUntilDateProblem(sale, "2027-01-31")).toBeNull();
+    expect(keepUntilDateProblem(sale, "2027-03-01")).toBeNull();
+    expect(keepUntilDateProblem(sale, null)).toBeNull();
+    expect(
+      keepUntilDateProblem({ ...sale, onSaleUntil: null }, "2026-01-01"),
+    ).toBeNull();
   });
 });
 

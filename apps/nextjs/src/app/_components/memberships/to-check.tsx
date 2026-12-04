@@ -80,9 +80,9 @@ function CardPaymentsToCheck() {
         Card payments to check
       </SectionHeading>
       <p className="text-muted-foreground -mt-2 text-sm">
-        Your Stripe reported these payments, but MatOps did not mark a month
-        paid. Check them in Stripe, mark the month by hand if needed, then hide
-        them.
+        Your Stripe reported these payments, and MatOps needs you to look at
+        them. Each line says why. Check them in Stripe, mark the month by hand
+        if needed, then hide them.
       </p>
       <ul className={LIST}>
         {rows.data.map((p) => (
