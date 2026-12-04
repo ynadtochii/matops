@@ -211,6 +211,13 @@
       "when": 1796380047132,
       "tag": "0029_class_packs",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796407090178,
+      "tag": "0030_plan_sale_dates",
+      "breakpoints": true
     }
   ]
 }
