@@ -2,6 +2,7 @@
 
 ## Unreleased: first release, one academy
 
+- Minimum periods on a plan (ADR 170, spec S9, O7). The owner sets a First payment minimum from 1 to 12 periods on a plan in Plans. The first payment of a new membership must cover at least that many periods; renewals can be 1 period. The student picker and Record months start at the minimum, and the plan shows "Minimum 3 months". Migration `0027_min_periods` adds `access_plan.min_periods`.
 - Students with no membership leave Requests (ADR 169 addendum, spec O4). They are not requests, so Payments to check, the Requests count and the Students badge no longer include them. Members lists them under the No membership filter.
 - Payments live on Students (ADR 169, spec O4, O7). Owners and managers see each member's plan and valid until or unpaid since on Members, with filters All, Unpaid, Due soon and To check and a period summary, and Payments to check under Requests. The Memberships page keeps Plans and Setup and the sidebar calls it Plans. Instructors get no payment data from the server. No migration.
 - Rolling periods can last a month or every N weeks (ADR 168, spec S9). Membership periods in Setup has three options for the owner: Calendar months, Rolling by month and Rolling every N weeks (1 to 8, default 4). Each new membership keeps the length it was made with. With weeks, prices say "per 4 weeks" and Pay ahead, Record months and the discount count periods, on the web and in the app. Migration `0026_period_weeks` adds `membership_policy.period_weeks` and `access_assignment.period_weeks`.

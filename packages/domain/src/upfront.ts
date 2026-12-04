@@ -91,6 +91,20 @@ export function paidUntil(
   return last;
 }
 
+export function lowestPeriods(
+  planMinimum: number,
+  hasPaidPeriod: boolean,
+): number {
+  return hasPaidPeriod ? 1 : planMinimum;
+}
+
+export function minimumPeriodsLabel(
+  planMinimum: number,
+  weeks?: number | null,
+): string | null {
+  return planMinimum > 1 ? `Minimum ${periodsLabel(planMinimum, weeks)}` : null;
+}
+
 export type DiscountProblem =
   "from_range" | "pick_one" | "percent_range" | "month_amount" | "no_saving";
 

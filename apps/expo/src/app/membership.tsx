@@ -13,6 +13,7 @@ import {
   fitWithin,
   formatDay,
   formatMoney,
+  minimumPeriodsLabel,
   paymentMethodUsesReference,
   paysLabel,
   periodsLabel,
@@ -311,6 +312,11 @@ function PlanPicker({
               ) : null}
             </View>
             {plan.description ? <Muted>{plan.description}</Muted> : null}
+            {plan.minPeriods > 1 ? (
+              <Txt size={14}>
+                {`${minimumPeriodsLabel(plan.minPeriods, periodWeeks)} on the first payment`}
+              </Txt>
+            ) : null}
             <Button
               label={plan.name === current ? "Keep this plan" : "Choose"}
               variant={plan.name === current ? "outline" : "primary"}
@@ -346,7 +352,8 @@ function PayStep({
   const t = useTheme();
   const upfront = membership.upfront;
   const weeks = membership.periodWeeks;
-  const [months, setMonths] = useState(1);
+  const minMonths = upfront?.minMonths ?? 1;
+  const [months, setMonths] = useState(minMonths);
   const quote = upfront
     ? upfrontTotal(upfront.monthlyMinor, upfront.rule, months)
     : null;
@@ -425,7 +432,7 @@ function PayStep({
                   weeks ? "One period less" : "One month less"
                 }
                 variant="outline"
-                disabled={months <= 1}
+                disabled={months <= minMonths}
                 onPress={() => setMonths(months - 1)}
               />
               <Txt
@@ -450,6 +457,11 @@ function PayStep({
               />
             </View>
           </View>
+          {minMonths > 1 ? (
+            <Muted>
+              {`${minimumPeriodsLabel(minMonths, weeks)} on the first payment.`}
+            </Muted>
+          ) : null}
           {months > 1 && lastDayLabel ? (
             <Muted>{`${upfront.firstMonthLabel} to ${lastDayLabel}`}</Muted>
           ) : null}

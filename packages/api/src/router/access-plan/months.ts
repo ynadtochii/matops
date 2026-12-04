@@ -54,6 +54,7 @@ import {
   isOwner,
   isStaff,
   localDateISO,
+  lowestPeriods,
   MAX_UPFRONT_MONTHS,
   membershipBanner,
   membershipBannerText,
@@ -112,9 +113,11 @@ import {
 import { readOrganizationEntities } from "../../organization-read";
 import {
   dropPurchaseMonths,
+  paidAssignmentIds,
   planRule,
   purchaseRows,
   quotePurchase,
+  requireMinimumPeriods,
   takenMonths,
   writePurchase,
 } from "../../purchase-write";
@@ -720,6 +723,9 @@ export const monthPaymentProcedures = {
           version: held?.version ?? 0,
         };
       }
+      if (input.paid && currentStatus !== "reported") {
+        await requireMinimumPeriods(ctx.db, assignment, 1);
+      }
       const evidence = await monthEvidence(ctx.db, assignment, input.month);
       const now = new Date();
       const written = await writeMonthDecision(ctx.db, {
@@ -900,6 +906,7 @@ export const monthPaymentProcedures = {
         };
       }
       await requireNoOpenHold(ctx.db, assignment.id);
+      await requireMinimumPeriods(ctx.db, assignment, 1);
       const evidence = await monthEvidence(ctx.db, assignment, month);
       if (evidence.priceMinor === 0) {
         return { claimed: false, month, status: "unpaid" as const, version: 0 };
@@ -1820,10 +1827,15 @@ export const monthPaymentProcedures = {
             discountFromMonths: accessPlan.discountFromMonths,
             discountPercent: accessPlan.discountPercent,
             discountMonthMinor: accessPlan.discountMonthMinor,
+            minPeriods: accessPlan.minPeriods,
           })
           .from(accessPlan)
           .where(inArray(accessPlan.id, planIds))
       : [];
+    const paid = await paidAssignmentIds(
+      ctx.db,
+      memberships.map((m) => m.assignmentId),
+    );
     const planPrices = planIds.length
       ? await ctx.db
           .select({
@@ -1873,6 +1885,10 @@ export const monthPaymentProcedures = {
               monthlyMinor: amount.priceMinor,
               currency: amount.currency,
               rule: plan ? planRule(plan) : null,
+              minMonths: lowestPeriods(
+                plan?.minPeriods ?? 1,
+                paid.has(m.assignmentId),
+              ),
               maxMonths: MAX_UPFRONT_MONTHS,
             }
           : null,

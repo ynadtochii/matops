@@ -40,6 +40,7 @@ import {
   SetAccessPlanPriceSchema,
   SetPlanDiscountSchema,
   SetPlanMethodSchema,
+  SetPlanMinPeriodsSchema,
   SetPlanPaymentLinkSchema,
   SetPlanStaffOnlySchema,
 } from "@matops/validators";
@@ -306,6 +307,7 @@ export const planCatalogProcedures = {
         archived: p.archivedAt !== null,
         staffOnly: p.staffOnly,
         discount: planRule(p),
+        minPeriods: p.minPeriods,
         periodWeeks: periodMode === "rolling" ? periodWeeks : null,
         methodsOff: methodsOff
           .filter((o) => o.planId === p.id)
@@ -335,6 +337,12 @@ export const planCatalogProcedures = {
         }
         requireDiscount(input.discount, input.priceMinor ?? null);
       }
+      if ((input.minPeriods ?? 1) > 1 && !isOwner(ctx.orgMembership)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the owner sets a minimum.",
+        });
+      }
       const [made] = await ctx.db
         .insert(accessPlan)
         .values({
@@ -346,6 +354,7 @@ export const planCatalogProcedures = {
           discountFromMonths: input.discount?.fromMonths ?? null,
           discountPercent: input.discount?.percent ?? null,
           discountMonthMinor: input.discount?.monthMinor ?? null,
+          minPeriods: input.minPeriods,
         })
         .returning({ id: accessPlan.id });
       if (!made) {
@@ -527,6 +536,17 @@ export const planCatalogProcedures = {
           discountMonthMinor: input.rule?.monthMinor ?? null,
         })
         .where(eq(accessPlan.id, plan.id));
+      return { ok: true as const };
+    }),
+
+  setMinPeriods: organizationOwnerProcedure
+    .input(SetPlanMinPeriodsSchema)
+    .mutation(async ({ ctx, input }) => {
+      await loadPlan(ctx.db, input.planId);
+      await ctx.db
+        .update(accessPlan)
+        .set({ minPeriods: input.minPeriods })
+        .where(eq(accessPlan.id, input.planId));
       return { ok: true as const };
     }),
 

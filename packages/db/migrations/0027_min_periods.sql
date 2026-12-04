@@ -1,0 +1,2 @@
+ALTER TABLE "access_plan" ADD COLUMN "min_periods" smallint DEFAULT 1 NOT NULL;--> statement-breakpoint
+ALTER TABLE "access_plan" ADD CONSTRAINT "access_plan_min_periods" CHECK (min_periods between 1 and 12);

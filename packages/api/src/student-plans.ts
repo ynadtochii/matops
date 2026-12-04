@@ -22,6 +22,7 @@ export async function loadChoosablePlans(db: TenantTx, entityId: string) {
       discountFromMonths: accessPlan.discountFromMonths,
       discountPercent: accessPlan.discountPercent,
       discountMonthMinor: accessPlan.discountMonthMinor,
+      minPeriods: accessPlan.minPeriods,
     })
     .from(accessPlan);
   const coverage = await db
@@ -71,6 +72,7 @@ export async function loadChoosablePlans(db: TenantTx, entityId: string) {
       amount: p.amount,
       cardLink: p.cardLink,
       discount: plan ? planRule(plan) : null,
+      minPeriods: plan?.minPeriods ?? 1,
     };
   });
 }

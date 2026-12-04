@@ -192,6 +192,7 @@ Status: **built, not clicked through and the suites not run here**. Static gates
 | The academy picks rolling or calendar months in Setup (ADR 167, S9, O7); `0025_period_mode` not applied yet | done | done | done | n/a | done | todo |
 | Rolling periods by month or every N weeks, saved on each membership, week wording (ADR 168, S9, O7); `0026_period_weeks` not applied yet | done | done | done | done | done | todo |
 | Payments live on Students: payment line, filters and summary on Members, Payments to check on Requests, Memberships becomes Plans (ADR 169, O1, O4, O7); no migration | n/a | done | done | n/a | done | n/a |
+| Minimum periods on a plan: First payment row, picker and Record months start at the minimum, server refuses a first payment below it (ADR 170, S9, O7); `0027_min_periods` not applied yet | done | done | done | done | done | todo |
 | People list: columns at 200 rows         | n/a (removed, ADR 142) | n/a | done | n/a | n/a | n/a |
 | Person: the actions ranked               | n/a (removed, ADR 142) | n/a | done | n/a | n/a | n/a |
 | Roster: the day's work before setup      | n/a | n/a | done | n/a | n/a | n/a |

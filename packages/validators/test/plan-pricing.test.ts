@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CreateAccessPlanSchema,
   SetAccessPlanPriceSchema,
+  SetPlanMinPeriodsSchema,
 } from "../src/access-plan";
 
 const base = { name: "BJJ + Gym", entityIds: [] };
@@ -95,5 +96,33 @@ describe("SetAccessPlanPriceSchema", () => {
       SetAccessPlanPriceSchema.safeParse({ id, effectiveMonth: "2026-10-01" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("minimum periods", () => {
+  const planId = "4b0e6c1e-8d63-4b8a-9a3a-1f2d3c4b5a69";
+
+  it("accepts 1 to 12 whole periods", () => {
+    for (const minPeriods of [1, 2, 12]) {
+      expect(
+        SetPlanMinPeriodsSchema.safeParse({ planId, minPeriods }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses 0, 13 and a fraction", () => {
+    for (const minPeriods of [0, 13, 1.5]) {
+      expect(
+        SetPlanMinPeriodsSchema.safeParse({ planId, minPeriods }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("leaves the minimum out of a new plan unless given", () => {
+    const parsed = CreateAccessPlanSchema.safeParse(base);
+    expect(parsed.success && parsed.data.minPeriods).toBeUndefined();
+    expect(
+      CreateAccessPlanSchema.safeParse({ ...base, minPeriods: 3 }).success,
+    ).toBe(true);
   });
 });

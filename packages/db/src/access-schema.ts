@@ -59,6 +59,7 @@ export const accessPlan = pgTable(
     discountFromMonths: t.integer(),
     discountPercent: t.integer(),
     discountMonthMinor: t.integer(),
+    minPeriods: t.smallint().notNull().default(1),
     createdAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: t
       .timestamp({ withTimezone: true })
@@ -83,6 +84,7 @@ export const accessPlan = pgTable(
       "access_plan_discount_shape",
       sql`(discount_from_months is null and discount_percent is null and discount_month_minor is null) or (discount_from_months between 2 and 12 and (discount_percent is null) <> (discount_month_minor is null) and (discount_percent is null or discount_percent between 1 and 90) and (discount_month_minor is null or discount_month_minor > 0))`,
     ),
+    check("access_plan_min_periods", sql`min_periods between 1 and 12`),
   ],
 );
 
