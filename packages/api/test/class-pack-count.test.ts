@@ -101,6 +101,12 @@ describe("pack class count", () => {
       graceDays: 7,
       calendarTimeZone: "UTC",
     });
+    await owner().paymentMethod.save({
+      kind: "cash",
+      label: "Cash",
+      details: "",
+      enabled: true,
+    });
     packId = (
       await owner().accessPlan.create({
         name: "Two classes",
