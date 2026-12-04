@@ -51,7 +51,10 @@ interface AccessInput {
 }
 
 /** A membership admits when its month is paid, or the deadline has not passed. */
-function admits(assignment: ApplicableAssignment, at: Date): boolean {
+export function assignmentAdmits(
+  assignment: ApplicableAssignment,
+  at: Date,
+): boolean {
   return (
     assignment.paymentRequired === false ||
     assignment.paymentStatus === "confirmed" ||
@@ -62,9 +65,10 @@ function admits(assignment: ApplicableAssignment, at: Date): boolean {
 }
 
 /** The active memberships whose plan names this branch. */
-export function coveringAssignments(
-  input: Pick<AccessInput, "entityId" | "assignments">,
-): ApplicableAssignment[] {
+export function coveringAssignments<T extends ApplicableAssignment>(input: {
+  entityId: string;
+  assignments: T[];
+}): T[] {
   return input.assignments.filter(
     (a) => a.status === "active" && a.entityIds.includes(input.entityId),
   );
@@ -110,7 +114,7 @@ export function membershipAccess(input: AccessInput): AccessVerdict {
   ) {
     return "provisional";
   }
-  if (covering.some((a) => admits(a, input.at))) return "ok";
+  if (covering.some((a) => assignmentAdmits(a, input.at))) return "ok";
   return covering.some((a) => a.paymentStatus === "reported" && a.awaitingStaff)
     ? "awaiting-staff"
     : "expired";

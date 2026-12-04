@@ -15,6 +15,7 @@ import {
 } from "@matops/db";
 import {
   accessAssignment,
+  accessPlan,
   accessPlanEntity,
   accessPlanPrice,
   classInstance,
@@ -59,9 +60,11 @@ export async function loadAssignment(db: TenantTx, id: string) {
       earlierAnchors: accessAssignment.earlierAnchors,
       periodWeeks: accessAssignment.periodWeeks,
       assigningEntityId: accessAssignment.assigningEntityId,
+      packWeeks: accessPlan.packWeeks,
     })
     .from(accessAssignment)
     .innerJoin(person, eq(person.id, accessAssignment.personId))
+    .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
     .where(eq(accessAssignment.id, id));
   if (!row) {
     throw new TRPCError({ code: "NOT_FOUND", message: ASSIGNMENT_NOT_FOUND });

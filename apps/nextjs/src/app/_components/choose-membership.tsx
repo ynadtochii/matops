@@ -22,6 +22,8 @@ import {
   FILE_RULES,
   formatDay,
   formatMoney,
+  minimumPeriodsLabel,
+  packLabel,
   paymentMethodUsesReference,
   periodsLabel,
   perPeriodLabel,
@@ -211,7 +213,7 @@ function PlanPicker({
                     {formatMoney(plan.amount.priceMinor, plan.amount.currency)}
                     <span className="text-muted-foreground text-sm font-normal">
                       {" "}
-                      {perPeriodLabel(periodWeeks)}
+                      {plan.pack ? "once" : perPeriodLabel(periodWeeks)}
                     </span>
                   </p>
                 )}
@@ -219,6 +221,18 @@ function PlanPicker({
               {plan.description && (
                 <p className="text-muted-foreground text-sm whitespace-pre-wrap">
                   {plan.description}
+                </p>
+              )}
+              {plan.pack && (
+                <p className="text-sm">
+                  {packLabel(plan.pack.classes, plan.pack.weeks)} from the day
+                  you pay
+                </p>
+              )}
+              {plan.minPeriods > 1 && (
+                <p className="text-sm">
+                  {minimumPeriodsLabel(plan.minPeriods, periodWeeks)} on the
+                  first payment
                 </p>
               )}
               <Button
@@ -295,7 +309,8 @@ function PayStep({
   const { uploadsEnabled } = useEntity();
   const upfront = membership.upfront;
   const weeks = membership.periodWeeks;
-  const [months, setMonths] = useState(1);
+  const minMonths = upfront?.minMonths ?? 1;
+  const [months, setMonths] = useState(minMonths);
   const quote = upfront
     ? upfrontTotal(upfront.monthlyMinor, upfront.rule, months)
     : null;
@@ -394,6 +409,7 @@ function PayStep({
         {upfront && (
           <MonthsPicker
             months={months}
+            min={minMonths}
             max={upfront.maxMonths}
             onChange={(next) => {
               setMonths(next);
@@ -555,6 +571,7 @@ function claimed(pay: PayChoice) {
 
 function MonthsPicker({
   months,
+  min,
   max,
   weeks,
   onChange,
@@ -563,6 +580,7 @@ function MonthsPicker({
   hint,
 }: {
   months: number;
+  min: number;
   max: number;
   weeks: number | null;
   onChange: (months: number) => void;
@@ -585,7 +603,7 @@ function MonthsPicker({
             size="icon"
             variant="outline"
             aria-label={weeks ? "One period less" : "One month less"}
-            disabled={months <= 1}
+            disabled={months <= min}
             onClick={() => onChange(months - 1)}
           >
             <Minus aria-hidden />
@@ -607,6 +625,11 @@ function MonthsPicker({
           </Button>
         </div>
       </div>
+      {min > 1 && (
+        <p className="text-muted-foreground text-sm">
+          {minimumPeriodsLabel(min, weeks)} on the first payment.
+        </p>
+      )}
       {savingMinor > 0 ? (
         <p className="flex min-h-5.5 items-center gap-2 text-sm">
           <Badge tone="success">

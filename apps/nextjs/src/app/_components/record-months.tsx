@@ -8,6 +8,8 @@ import {
   formatDay,
   formatMoney,
   MAX_UPFRONT_MONTHS,
+  minimumPeriodsLabel,
+  packLabel,
   paidOnProblem,
   periodNoun,
   periodsLabel,
@@ -47,7 +49,11 @@ export function RecordMonthsDialog({
   const methods = useQuery(trpc.paymentMethod.list.queryOptions());
   const currency = plan?.currentAmount?.currency ?? plan?.currency ?? "EUR";
   const monthly = plan?.currentAmount?.priceMinor ?? plan?.priceMinor ?? 0;
-  const [months, setMonths] = useState("3");
+  const lowest = held.lowestPeriods;
+  const pack = plan?.pack ?? null;
+  const [months, setMonths] = useState(
+    String(pack ? 1 : lowest > 1 ? lowest : 3),
+  );
   const [methodId, setMethodId] = useState("");
   const [total, setTotal] = useState("");
   const [note, setNote] = useState("");
@@ -59,7 +65,7 @@ export function RecordMonthsDialog({
   const [error, setError] = useState<string | null>(null);
   const count = Number(months);
   const valid =
-    Number.isInteger(count) && count >= 1 && count <= MAX_UPFRONT_MONTHS;
+    Number.isInteger(count) && count >= lowest && count <= MAX_UPFRONT_MONTHS;
   const quote = valid
     ? upfrontTotal(monthly, plan?.discount ?? null, count)
     : null;
@@ -68,7 +74,7 @@ export function RecordMonthsDialog({
     trpc.accessPlan.recordPurchase.mutationOptions({
       onSuccess: async () => {
         await queryClient.invalidateQueries(trpc.accessPlan.pathFilter());
-        toast.success(`${Nouns} recorded as paid`);
+        toast.success(pack ? "Payment recorded" : `${Nouns} recorded as paid`);
         onOpenChange(false);
       },
       onError: (e) => setError(e.message || "Couldn't record that."),
@@ -79,14 +85,21 @@ export function RecordMonthsDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogTitle>
-          Record {nouns} paid for {held.planName}
+          {pack
+            ? `Record payment for ${held.planName}`
+            : `Record ${nouns} paid for ${held.planName}`}
         </DialogTitle>
         <p className="text-muted-foreground text-sm">
-          {held.periodMode === "monthly"
-            ? "Months start on the 1st, from the month of the paid on day, or after the months already paid."
-            : `The ${nouns} start on the Paid on day. If that period is already paid or waiting for a check, they start after it.`}
+          {pack
+            ? `The pack gives ${packLabel(pack.classes, pack.weeks)} from the Paid on day.`
+            : held.periodMode === "monthly"
+              ? "Months start on the 1st, from the month of the paid on day, or after the months already paid."
+              : `The ${nouns} start on the Paid on day. If that period is already paid or waiting for a check, they start after it.`}
           {plan?.discount
             ? ` ${upfrontRuleLabel(plan.discount, currency, weeks)}.`
+            : ""}
+          {lowest > 1
+            ? ` ${minimumPeriodsLabel(lowest, weeks)} on the first payment.`
             : ""}
         </p>
         <form
@@ -94,7 +107,7 @@ export function RecordMonthsDialog({
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid) {
-              setError(`Pick 1 to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
+              setError(`Pick ${lowest} to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
               return;
             }
             const custom = total.trim()
@@ -121,16 +134,18 @@ export function RecordMonthsDialog({
             });
           }}
         >
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="record-months">{Nouns}</Label>
-            <Input
-              id="record-months"
-              inputMode="numeric"
-              className="w-24"
-              value={months}
-              onChange={(e) => setMonths(e.target.value)}
-            />
-          </div>
+          {!pack && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="record-months">{Nouns}</Label>
+              <Input
+                id="record-months"
+                inputMode="numeric"
+                className="w-24"
+                value={months}
+                onChange={(e) => setMonths(e.target.value)}
+              />
+            </div>
+          )}
           {owner ? (
             <div className="flex flex-col gap-2">
               <Label htmlFor="record-paid-on">Paid on</Label>
@@ -149,7 +164,7 @@ export function RecordMonthsDialog({
           )}
           {quote && (
             <p className="bg-surface-1 rounded-md p-3 text-sm">
-              {weeks ? `${periodsLabel(count, weeks)}. ` : ""}
+              {weeks && !pack ? `${periodsLabel(count, weeks)}. ` : ""}
               Total{" "}
               <span className="font-semibold tabular-nums">
                 {formatMoney(quote.totalMinor, currency)}

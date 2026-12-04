@@ -14,8 +14,10 @@ import {
 import {
   appliesInMonth,
   formatDay,
+  lowestPeriods,
   periodBoundary,
   periodsFrom,
+  periodsLabel,
   priceForMonth,
   splitTotal,
   upfrontStart,
@@ -67,12 +69,49 @@ export async function takenMonths(
     );
 }
 
+export async function paidAssignmentIds(
+  db: TenantTx,
+  assignmentIds: string[],
+): Promise<Set<string>> {
+  if (assignmentIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ assignmentId: membershipMonth.assignmentId })
+    .from(membershipMonth)
+    .where(
+      and(
+        inArray(membershipMonth.assignmentId, assignmentIds),
+        eq(membershipMonth.status, "confirmed"),
+      ),
+    );
+  return new Set(rows.map((row) => row.assignmentId));
+}
+
+export async function requireMinimumPeriods(
+  db: TenantTx,
+  assignment: { id: string; planId: string; periodWeeks: number | null },
+  months: number,
+) {
+  const [plan] = await db
+    .select({ minPeriods: accessPlan.minPeriods })
+    .from(accessPlan)
+    .where(eq(accessPlan.id, assignment.planId));
+  if (!plan || months >= plan.minPeriods) return;
+  const paid = await paidAssignmentIds(db, [assignment.id]);
+  const lowest = lowestPeriods(plan.minPeriods, paid.has(assignment.id));
+  if (months >= lowest) return;
+  throw new TRPCError({
+    code: "BAD_REQUEST",
+    message: `The first payment on this plan covers at least ${periodsLabel(lowest, assignment.periodWeeks)}.`,
+  });
+}
+
 export async function quotePurchase(
   db: TenantTx,
   assignment: Assignment,
   months: number,
   currentMonth: MonthKey,
 ) {
+  await requireMinimumPeriods(db, assignment, months);
   const taken = await takenMonths(db, [assignment.id], currentMonth);
   const firstMonth = upfrontStart(
     currentMonth,

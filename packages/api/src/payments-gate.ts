@@ -4,8 +4,10 @@ import {
   accessReason,
   isActiveMember,
   isStaff,
+  packEndedReason,
 } from "@matops/domain";
 
+import { classLimitMessage } from "./class-limit";
 import { loadMembershipAccess } from "./membership-access";
 
 interface GatedEntity {
@@ -34,6 +36,7 @@ export async function bookingGate(
     };
     accountUserId: string | null;
     sessionAt?: Date;
+    classId?: string;
   },
 ): Promise<BookingGate> {
   if (!isActiveMember(input.membership)) {
@@ -56,6 +59,22 @@ export async function bookingGate(
     sessionAt: input.sessionAt,
   });
   const verdict = accessAdmits(seen.now) ? seen.atSession : seen.now;
+  const overLimit =
+    input.classId && accessAdmits(verdict)
+      ? await classLimitMessage(db, {
+          entityId: input.entity.id,
+          who: {
+            personId: input.membership.personId,
+            accountUserId: input.accountUserId,
+          },
+          assignments: seen.sessionAssignments,
+          sessionAt: input.sessionAt ?? new Date(),
+          classId: input.classId,
+        })
+      : null;
+  if (overLimit) {
+    return { locked: true, provisional: false, message: overLimit };
+  }
   return accessAdmits(verdict)
     ? {
         locked: false,
@@ -68,6 +87,9 @@ export async function bookingGate(
     : {
         locked: true,
         provisional: false,
-        message: accessReason(verdict, input.entity.name),
+        message:
+          verdict === "not-covered" && seen.packEnded
+            ? packEndedReason(seen.packEnded.endMonth, seen.packEnded.today)
+            : accessReason(verdict, input.entity.name),
       };
 }

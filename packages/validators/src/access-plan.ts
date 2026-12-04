@@ -2,7 +2,9 @@ import { z } from "zod/v4";
 
 import {
   isValidTimeZone,
+  MAX_CLASSES_PER_PERIOD,
   MAX_DISCOUNT_PERCENT,
+  MAX_PACK_WEEKS,
   MAX_PAYMENT_METHODS,
   MAX_PERIOD_WEEKS,
   MAX_UPFRONT_MONTHS,
@@ -43,6 +45,8 @@ export const UpfrontRuleSchema = z
     message: "Pick a percent or a price per month",
   });
 
+const MinPeriodsSchema = z.number().int().min(1).max(MAX_UPFRONT_MONTHS);
+
 export const CreateAccessPlanSchema = z
   .object({
     name: lineText(1, 80),
@@ -56,6 +60,13 @@ export const CreateAccessPlanSchema = z
     priceMinor: PriceMinorSchema.optional(),
     currency: CurrencySchema.optional(),
     discount: UpfrontRuleSchema.optional(),
+    minPeriods: MinPeriodsSchema.optional(),
+    pack: z
+      .object({
+        classes: z.number().int().min(1).max(MAX_CLASSES_PER_PERIOD),
+        weeks: z.number().int().min(1).max(MAX_PACK_WEEKS),
+      })
+      .optional(),
   })
   .refine(
     (v) => (v.priceMinor === undefined) === (v.currency === undefined),
@@ -64,6 +75,12 @@ export const CreateAccessPlanSchema = z
   .refine(
     (v) => v.discount === undefined || v.priceMinor !== undefined,
     "Give the plan a price before a discount",
+  )
+  .refine(
+    (v) =>
+      v.pack === undefined ||
+      (v.discount === undefined && (v.minPeriods ?? 1) === 1),
+    "A class pack has no discount and no minimum",
   );
 
 /**
@@ -319,6 +336,21 @@ export const ReorderPaymentMethodsSchema = z.object({
     .min(1)
     .max(MAX_PAYMENT_METHODS)
     .refine((ids) => new Set(ids).size === ids.length, "Each method once"),
+});
+
+export const SetPlanMinPeriodsSchema = z.object({
+  planId: z.uuid(),
+  minPeriods: MinPeriodsSchema,
+});
+
+export const SetPlanClassLimitSchema = z.object({
+  planId: z.uuid(),
+  classesPerPeriod: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_CLASSES_PER_PERIOD)
+    .nullable(),
 });
 
 export const SetPlanStaffOnlySchema = z.object({

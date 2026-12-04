@@ -9,10 +9,14 @@ import { TRPCClientError } from "@trpc/client";
 import type { RouterOutputs } from "@matops/api";
 import type { Money } from "@matops/domain";
 import {
+  classesUsedText,
   FILE_RULES,
   fitWithin,
   formatDay,
   formatMoney,
+  minimumPeriodsLabel,
+  packClassesLeftText,
+  packLabel,
   paymentMethodUsesReference,
   paysLabel,
   periodsLabel,
@@ -160,6 +164,12 @@ export default function MembershipScreen() {
     const settled = mine.data.memberships.find(
       (m) => m.status === "active" && m.paymentRequired && m.upfront,
     );
+    const limited = mine.data.memberships.find(
+      (m) => m.status === "active" && m.classes,
+    );
+    const packUntil = mine.data.memberships.find(
+      (m) => m.status === "active" && m.packClasses !== null && m.validUntil,
+    )?.validUntil;
     if (!banner && settled && extending) {
       body = (
         <PayStep
@@ -175,8 +185,8 @@ export default function MembershipScreen() {
         <Stack gap={16}>
           <EmptyState
             title="Nothing to pay right now."
-            body={
-              settled
+            body={[
+              ...(settled
                 ? [
                     settled.paidOn
                       ? `Paid on ${formatDay(settled.paidOn)}.`
@@ -187,10 +197,17 @@ export default function MembershipScreen() {
                     `Next payment due ${formatDay(settled.nextPaymentOn)}.`,
                     `You pay ${paysLabel(settled.paymentDayLabel, settled.periodWeeks)}.`,
                   ]
-                    .filter(Boolean)
-                    .join(" ")
-                : "Your membership is up to date."
-            }
+                : packUntil
+                  ? [`Your class pack is valid until ${formatDay(packUntil)}.`]
+                  : ["Your membership is up to date."]),
+              limited?.classes
+                ? limited.packClasses !== null
+                  ? `${packClassesLeftText(limited.classes)}.`
+                  : classesUsedText(limited.classes)
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" ")}
           />
           {settled ? (
             <Button
@@ -306,11 +323,21 @@ function PlanPicker({
               </Txt>
               {plan.amount ? (
                 <Txt size={17} tabular>
-                  {`${formatMoney(plan.amount.priceMinor, plan.amount.currency)} ${perPeriodLabel(periodWeeks)}`}
+                  {`${formatMoney(plan.amount.priceMinor, plan.amount.currency)} ${plan.pack ? "once" : perPeriodLabel(periodWeeks)}`}
                 </Txt>
               ) : null}
             </View>
             {plan.description ? <Muted>{plan.description}</Muted> : null}
+            {plan.pack ? (
+              <Txt size={14}>
+                {`${packLabel(plan.pack.classes, plan.pack.weeks)} from the day you pay`}
+              </Txt>
+            ) : null}
+            {plan.minPeriods > 1 ? (
+              <Txt size={14}>
+                {`${minimumPeriodsLabel(plan.minPeriods, periodWeeks)} on the first payment`}
+              </Txt>
+            ) : null}
             <Button
               label={plan.name === current ? "Keep this plan" : "Choose"}
               variant={plan.name === current ? "outline" : "primary"}
@@ -346,7 +373,8 @@ function PayStep({
   const t = useTheme();
   const upfront = membership.upfront;
   const weeks = membership.periodWeeks;
-  const [months, setMonths] = useState(1);
+  const minMonths = upfront?.minMonths ?? 1;
+  const [months, setMonths] = useState(minMonths);
   const quote = upfront
     ? upfrontTotal(upfront.monthlyMinor, upfront.rule, months)
     : null;
@@ -425,7 +453,7 @@ function PayStep({
                   weeks ? "One period less" : "One month less"
                 }
                 variant="outline"
-                disabled={months <= 1}
+                disabled={months <= minMonths}
                 onPress={() => setMonths(months - 1)}
               />
               <Txt
@@ -450,6 +478,11 @@ function PayStep({
               />
             </View>
           </View>
+          {minMonths > 1 ? (
+            <Muted>
+              {`${minimumPeriodsLabel(minMonths, weeks)} on the first payment.`}
+            </Muted>
+          ) : null}
           {months > 1 && lastDayLabel ? (
             <Muted>{`${upfront.firstMonthLabel} to ${lastDayLabel}`}</Muted>
           ) : null}

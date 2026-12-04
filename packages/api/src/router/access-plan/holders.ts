@@ -11,6 +11,7 @@ import {
   eventRole,
   gt,
   inArray,
+  isNotNull,
   isNull,
   or,
   recordActivity,
@@ -34,6 +35,7 @@ import {
 import {
   addDays,
   appliesInMonth,
+  classesUsedBetween,
   currentPeriod,
   earliestKey,
   formatDay,
@@ -41,10 +43,13 @@ import {
   formatPeriod,
   isStaffRole,
   localDateISO,
+  lowestPeriods,
+  packEndsOn,
   paidUntil,
   paymentDateProblem,
   paymentDay,
   paymentDayLabel,
+  periodBoundary,
   periodLastDay,
   periodOf,
   periodsFrom,
@@ -65,6 +70,7 @@ import {
 } from "@matops/validators";
 
 import type { BookingToReview } from "../../membership-access";
+import { loadClassUses } from "../../class-limit";
 import { studentRosterOf } from "../../members";
 import {
   bookingsNeedingReview,
@@ -81,8 +87,9 @@ import {
   withDroppedDueDates,
 } from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
-import { takenMonths } from "../../purchase-write";
+import { paidAssignmentIds, takenMonths } from "../../purchase-write";
 import {
+  branchManagerProcedure,
   organizationManagerIdentityProcedure,
   organizationManagerProcedure,
   organizationOwnerProcedure,
@@ -194,12 +201,19 @@ export async function assignOne(
   // month in calendar months (ADR 167).
   const calendar = await currentMonthOf(ctx.db);
   const { today, periodMode } = calendar;
-  const periodWeeks = periodMode === "rolling" ? calendar.periodWeeks : null;
+  const periodWeeks =
+    plan.packWeeks ?? (periodMode === "rolling" ? calendar.periodWeeks : null);
   const startMonth =
-    input.startMonth ?? periodStartFor(input.startsOn ?? today, periodMode);
+    input.startMonth ??
+    (plan.packWeeks
+      ? (input.startsOn ?? today)
+      : periodStartFor(input.startsOn ?? today, periodMode));
   const startsOn =
     input.startsOn ??
     (joinsToday(startMonth, today, periodWeeks) ? today : startMonth);
+  const endMonth = plan.packWeeks
+    ? packEndsOn(startMonth, plan.packWeeks)
+    : null;
 
   const periods = await lockAssignmentsOf(
     ctx.db,
@@ -246,7 +260,7 @@ export async function assignOne(
       restored = true;
     }
   } else {
-    requireNoOverlap(periods, plan.id, { startMonth, endMonth: null });
+    requireNoOverlap(periods, plan.id, { startMonth, endMonth });
     const [made] = await ctx.db
       .insert(accessAssignment)
       .values({
@@ -256,6 +270,7 @@ export async function assignOne(
         assigningEntityId: input.assigningEntityId ?? null,
         startMonth,
         startsOn,
+        endMonth,
         periodWeeks,
         assignedBy: ctx.session.user.id,
       })
@@ -779,6 +794,64 @@ export const planHolderProcedures = {
     }),
 
   /** Every membership one person holds in this organization. */
+  packClassesFor: branchManagerProcedure
+    .input(MemberAssignmentsSchema)
+    .query(async ({ ctx, input }) => {
+      const subject = await requireOrganizationPerson(
+        ctx.db,
+        ctx.organizationId,
+        input.userId,
+      );
+      const rows = await ctx.db
+        .select({ id: accessAssignment.id, limit: accessPlan.packClasses })
+        .from(accessAssignment)
+        .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
+        .where(
+          and(
+            eq(accessAssignment.personId, subject.id),
+            isNotNull(accessPlan.packClasses),
+          ),
+        );
+      const none: Record<string, { used: number; limit: number }> = {};
+      if (rows.length === 0) return none;
+      const calendar = await membershipCalendar(ctx.db);
+      const today = localDateISO(new Date(), calendar.timeZone);
+      const who = {
+        personId: subject.id,
+        accountUserId: subject.accountUserId,
+      };
+      const standing = await membershipStanding(ctx.db, who, new Date());
+      const packs = rows.flatMap((r) => {
+        const now = standing.find((m) => m.assignmentId === r.id);
+        return now && r.limit !== null
+          ? [
+              {
+                id: r.id,
+                from: now.month,
+                until: periodBoundary(now.month, now),
+                limit: r.limit,
+              },
+            ]
+          : [];
+      });
+      if (packs.length === 0) return none;
+      const uses = await loadClassUses(
+        ctx.db,
+        who,
+        earliestKey(
+          packs.map((p) => p.from),
+          today,
+        ),
+        packs.reduce((max, p) => (p.until > max ? p.until : max), today),
+      );
+      return Object.fromEntries(
+        packs.map((p) => [
+          p.id,
+          { used: classesUsedBetween(uses, p.from, p.until), limit: p.limit },
+        ]),
+      );
+    }),
+
   forUser: organizationManagerProcedure
     .input(MemberAssignmentsSchema)
     .query(async ({ ctx, input }) => {
@@ -793,6 +866,8 @@ export const planHolderProcedures = {
           planId: accessAssignment.planId,
           planName: accessPlan.name,
           archived: accessPlan.archivedAt,
+          minPeriods: accessPlan.minPeriods,
+          packClasses: accessPlan.packClasses,
           status: accessAssignment.status,
           startMonth: accessAssignment.startMonth,
           startsOn: accessAssignment.startsOn,
@@ -878,6 +953,10 @@ export const planHolderProcedures = {
             .orderBy(asc(membershipPurchase.firstMonth))
         : [];
 
+      const paid = await paidAssignmentIds(
+        ctx.db,
+        rows.map((r) => r.id),
+      );
       return rows.map((r) => {
         const now = standing.find((m) => m.assignmentId === r.id);
         const change = waiting.find((c) => c.sourceAssignmentId === r.id);
@@ -924,6 +1003,8 @@ export const planHolderProcedures = {
           planId: r.planId,
           planName: r.planName,
           planArchived: r.archived !== null,
+          lowestPeriods: lowestPeriods(r.minPeriods, paid.has(r.id)),
+          packClasses: r.packClasses,
           status: r.status,
           startMonth: r.startMonth,
           endMonth: r.endMonth,

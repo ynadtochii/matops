@@ -24,6 +24,7 @@ import {
   localDateISO,
   membershipAccess,
   payDeadline,
+  periodBoundary,
   priceForMonth,
   runningOn,
 } from "@matops/domain";
@@ -90,6 +91,12 @@ export async function loadStaffAccess(
  * case that needs both, and the two moments can fall in different months, each
  * with its own paid flag and its own deadline.
  */
+export type HeldAssignment = ApplicableAssignment & {
+  planId: string;
+  periodStart: string;
+  periodEnd: string;
+};
+
 interface MembershipAccess {
   /** May they act right now? */
   now: AccessVerdict;
@@ -97,7 +104,9 @@ interface MembershipAccess {
   atSession: AccessVerdict;
   /** The memberships considered, as judged for `now`. */
   assignments: ApplicableAssignment[];
+  sessionAssignments: HeldAssignment[];
   accessSource: "staff" | "membership" | null;
+  packEnded: { endMonth: string; today: string } | null;
 }
 
 interface AccessQuery {
@@ -129,7 +138,9 @@ export async function loadMembershipAccess(
       now: "ok",
       atSession: "ok",
       assignments: [],
+      sessionAssignments: [],
       accessSource: "staff",
+      packEnded: null,
     };
   }
   const sessionAt = input.sessionAt ?? input.now;
@@ -150,8 +161,10 @@ export async function loadMembershipAccess(
       earlierAnchors: accessAssignment.earlierAnchors,
       periodWeeks: accessAssignment.periodWeeks,
       createdAt: accessAssignment.createdAt,
+      packWeeks: accessPlan.packWeeks,
     })
     .from(accessAssignment)
+    .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
     .where(personId ? eq(accessAssignment.personId, personId) : sql`false`);
 
   if (held.length === 0) {
@@ -165,7 +178,9 @@ export async function loadMembershipAccess(
       now: verdict,
       atSession: verdict,
       assignments: [],
+      sessionAssignments: [],
       accessSource: null,
+      packEnded: null,
     };
   }
 
@@ -223,9 +238,12 @@ export async function loadMembershipAccess(
 
   // A membership only counts on the days its period covers (ADR 129, ADR 163),
   // and each one is judged in its own current period.
-  const forDay = (day: string): ApplicableAssignment[] =>
+  const forDay = (day: string): HeldAssignment[] =>
     runningOn(day, held).map(({ month, ...a }) => ({
       id: a.id,
+      planId: a.planId,
+      periodStart: month,
+      periodEnd: periodBoundary(month, a),
       status: a.status as ApplicableAssignment["status"],
       entityIds: coverage
         .filter((c) => c.planId === a.planId)
@@ -277,21 +295,39 @@ export async function loadMembershipAccess(
     assignments: nowAssignments,
     at: input.now,
   });
+  const sessionAssignments =
+    sessionDay === nowDay ? nowAssignments : forDay(sessionDay);
   const sessionVerdict = membershipAccess({
     entityId: input.entityId,
     membership: input.membership,
-    assignments: sessionDay === nowDay ? nowAssignments : forDay(sessionDay),
+    assignments: sessionAssignments,
     at: sessionAt,
   });
+  const packEndedOn = held
+    .flatMap((a) =>
+      a.packWeeks !== null &&
+      a.status === "active" &&
+      a.endMonth !== null &&
+      a.endMonth <= sessionDay &&
+      coverage.some(
+        (c) => c.planId === a.planId && c.entityId === input.entityId,
+      )
+        ? [a.endMonth]
+        : [],
+    )
+    .sort()
+    .at(-1);
   return {
     now: nowVerdict,
     atSession: sessionVerdict,
     assignments: nowAssignments,
+    sessionAssignments,
     accessSource: nowAssignments.some(
       (a) => a.status === "active" && a.entityIds.includes(input.entityId),
     )
       ? "membership"
       : null,
+    packEnded: packEndedOn ? { endMonth: packEndedOn, today: nowDay } : null,
   };
 }
 

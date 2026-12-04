@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   CreateAccessPlanSchema,
   SetAccessPlanPriceSchema,
+  SetPlanClassLimitSchema,
+  SetPlanMinPeriodsSchema,
 } from "../src/access-plan";
 
 const base = { name: "BJJ + Gym", entityIds: [] };
@@ -95,5 +97,88 @@ describe("SetAccessPlanPriceSchema", () => {
       SetAccessPlanPriceSchema.safeParse({ id, effectiveMonth: "2026-10-01" })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("minimum periods", () => {
+  const planId = "4b0e6c1e-8d63-4b8a-9a3a-1f2d3c4b5a69";
+
+  it("accepts 1 to 12 whole periods", () => {
+    for (const minPeriods of [1, 2, 12]) {
+      expect(
+        SetPlanMinPeriodsSchema.safeParse({ planId, minPeriods }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses 0, 13 and a fraction", () => {
+    for (const minPeriods of [0, 13, 1.5]) {
+      expect(
+        SetPlanMinPeriodsSchema.safeParse({ planId, minPeriods }).success,
+      ).toBe(false);
+    }
+  });
+
+  it("leaves the minimum out of a new plan unless given", () => {
+    const parsed = CreateAccessPlanSchema.safeParse(base);
+    expect(parsed.success && parsed.data.minPeriods).toBeUndefined();
+    expect(
+      CreateAccessPlanSchema.safeParse({ ...base, minPeriods: 3 }).success,
+    ).toBe(true);
+  });
+});
+
+describe("classes per period", () => {
+  const planId = "4b0e6c1e-8d63-4b8a-9a3a-1f2d3c4b5a69";
+
+  it("accepts a whole number from 1, or null for no limit", () => {
+    for (const classesPerPeriod of [1, 8, 999, null]) {
+      expect(
+        SetPlanClassLimitSchema.safeParse({ planId, classesPerPeriod }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses 0, a fraction and too many", () => {
+    for (const classesPerPeriod of [0, 2.5, 1000]) {
+      expect(
+        SetPlanClassLimitSchema.safeParse({ planId, classesPerPeriod }).success,
+      ).toBe(false);
+    }
+  });
+});
+
+describe("class pack", () => {
+  const plan = {
+    name: "Ten classes",
+    priceMinor: 6000,
+    currency: "EUR",
+  };
+
+  it("accepts 1 to 999 classes over 1 to 52 weeks", () => {
+    for (const pack of [
+      { classes: 1, weeks: 1 },
+      { classes: 999, weeks: 52 },
+    ]) {
+      expect(CreateAccessPlanSchema.safeParse({ ...plan, pack }).success).toBe(
+        true,
+      );
+    }
+  });
+
+  it("refuses 0 classes, 53 weeks, a discount and a minimum", () => {
+    for (const extra of [
+      { pack: { classes: 0, weeks: 4 } },
+      { pack: { classes: 10, weeks: 53 } },
+      {
+        pack: { classes: 10, weeks: 4 },
+        discount: { fromMonths: 2, percent: 10, monthMinor: null },
+      },
+      { pack: { classes: 10, weeks: 4 }, minPeriods: 2 },
+    ]) {
+      expect(
+        CreateAccessPlanSchema.safeParse({ ...plan, ...extra }).success,
+      ).toBe(false);
+    }
   });
 });
