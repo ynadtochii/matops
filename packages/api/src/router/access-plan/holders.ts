@@ -48,6 +48,7 @@ import {
   paymentDateProblem,
   paymentDay,
   paymentDayLabel,
+  periodBoundary,
   periodLastDay,
   periodOf,
   periodsFrom,
@@ -898,12 +899,12 @@ export const planHolderProcedures = {
       );
       const packs = rows.flatMap((r) => {
         const now = standing.find((m) => m.assignmentId === r.id);
-        return r.packClasses !== null && now && r.endMonth
+        return r.packClasses !== null && now
           ? [
               {
                 id: r.id,
                 from: now.month,
-                until: r.endMonth,
+                until: periodBoundary(now.month, now),
                 limit: r.packClasses,
               },
             ]
