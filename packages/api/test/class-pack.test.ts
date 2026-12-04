@@ -265,7 +265,7 @@ describe("class pack plans (ADR 172)", () => {
     vi.setSystemTime(new Date("2026-12-11T12:00:00Z"));
     expect((await buyer().accessPlan.mine()).memberships).toEqual([]);
     expect(await refusal(buyer().booking.book({ classId: AFTER_PACK }))).toBe(
-      "Your class pack is valid until 9 Dec 2026. Choose a new plan to book classes after that.",
+      "Your pack has ended. It was valid until 9 Dec 2026. Choose a new plan to book classes.",
     );
 
     await buyer().studentPlan.choose({ planId: packId });

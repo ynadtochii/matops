@@ -3,7 +3,12 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
-import { classesUsedText, formatDay, paysLabel } from "@matops/domain";
+import {
+  classesUsedText,
+  formatDay,
+  packClassesLeftText,
+  paysLabel,
+} from "@matops/domain";
 import { Badge } from "@matops/ui/badge";
 import { Button } from "@matops/ui/button";
 
@@ -124,7 +129,9 @@ function MembershipSettled() {
                 )}
               {membership.status === "active" && membership.classes && (
                 <p className="text-muted-foreground mt-1 text-xs tabular-nums">
-                  {classesUsedText(membership.classes)}
+                  {membership.packClasses !== null
+                    ? `${packClassesLeftText(membership.classes)}.`
+                    : classesUsedText(membership.classes)}
                 </p>
               )}
             </div>

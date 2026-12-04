@@ -11,6 +11,7 @@ import {
   eventRole,
   gt,
   inArray,
+  isNotNull,
   isNull,
   or,
   recordActivity,
@@ -34,6 +35,7 @@ import {
 import {
   addDays,
   appliesInMonth,
+  classesUsedBetween,
   currentPeriod,
   earliestKey,
   formatDay,
@@ -47,6 +49,7 @@ import {
   paymentDateProblem,
   paymentDay,
   paymentDayLabel,
+  periodBoundary,
   periodLastDay,
   periodOf,
   periodsFrom,
@@ -67,6 +70,7 @@ import {
 } from "@matops/validators";
 
 import type { BookingToReview } from "../../membership-access";
+import { loadClassUses } from "../../class-limit";
 import { studentRosterOf } from "../../members";
 import {
   bookingsNeedingReview,
@@ -85,6 +89,7 @@ import {
 import { readOrganizationEntities } from "../../organization-read";
 import { paidAssignmentIds, takenMonths } from "../../purchase-write";
 import {
+  branchManagerProcedure,
   organizationManagerIdentityProcedure,
   organizationManagerProcedure,
   organizationOwnerProcedure,
@@ -789,6 +794,64 @@ export const planHolderProcedures = {
     }),
 
   /** Every membership one person holds in this organization. */
+  packClassesFor: branchManagerProcedure
+    .input(MemberAssignmentsSchema)
+    .query(async ({ ctx, input }) => {
+      const subject = await requireOrganizationPerson(
+        ctx.db,
+        ctx.organizationId,
+        input.userId,
+      );
+      const rows = await ctx.db
+        .select({ id: accessAssignment.id, limit: accessPlan.packClasses })
+        .from(accessAssignment)
+        .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
+        .where(
+          and(
+            eq(accessAssignment.personId, subject.id),
+            isNotNull(accessPlan.packClasses),
+          ),
+        );
+      const none: Record<string, { used: number; limit: number }> = {};
+      if (rows.length === 0) return none;
+      const calendar = await membershipCalendar(ctx.db);
+      const today = localDateISO(new Date(), calendar.timeZone);
+      const who = {
+        personId: subject.id,
+        accountUserId: subject.accountUserId,
+      };
+      const standing = await membershipStanding(ctx.db, who, new Date());
+      const packs = rows.flatMap((r) => {
+        const now = standing.find((m) => m.assignmentId === r.id);
+        return now && r.limit !== null
+          ? [
+              {
+                id: r.id,
+                from: now.month,
+                until: periodBoundary(now.month, now),
+                limit: r.limit,
+              },
+            ]
+          : [];
+      });
+      if (packs.length === 0) return none;
+      const uses = await loadClassUses(
+        ctx.db,
+        who,
+        earliestKey(
+          packs.map((p) => p.from),
+          today,
+        ),
+        packs.reduce((max, p) => (p.until > max ? p.until : max), today),
+      );
+      return Object.fromEntries(
+        packs.map((p) => [
+          p.id,
+          { used: classesUsedBetween(uses, p.from, p.until), limit: p.limit },
+        ]),
+      );
+    }),
+
   forUser: organizationManagerProcedure
     .input(MemberAssignmentsSchema)
     .query(async ({ ctx, input }) => {
@@ -894,7 +957,6 @@ export const planHolderProcedures = {
         ctx.db,
         rows.map((r) => r.id),
       );
-
       return rows.map((r) => {
         const now = standing.find((m) => m.assignmentId === r.id);
         const change = waiting.find((c) => c.sourceAssignmentId === r.id);

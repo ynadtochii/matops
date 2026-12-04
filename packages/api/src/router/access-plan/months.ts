@@ -1976,7 +1976,9 @@ export const monthPaymentProcedures = {
             )
         : [];
     const limitOf = (m: (typeof memberships)[number]) =>
-      rules.find((r) => r.id === m.planId)?.classesPerPeriod ?? null;
+      m.packClasses ??
+      rules.find((r) => r.id === m.planId)?.classesPerPeriod ??
+      null;
     const limited = paymentsOn
       ? memberships.filter((m) => limitOf(m) !== null)
       : [];

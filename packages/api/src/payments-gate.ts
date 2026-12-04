@@ -88,8 +88,8 @@ export async function bookingGate(
         locked: true,
         provisional: false,
         message:
-          verdict === "not-covered" && seen.packEndedOn
-            ? packEndedReason(seen.packEndedOn)
+          verdict === "not-covered" && seen.packEnded
+            ? packEndedReason(seen.packEnded.endMonth, seen.packEnded.today)
             : accessReason(verdict, input.entity.name),
       };
 }

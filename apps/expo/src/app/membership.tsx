@@ -15,6 +15,7 @@ import {
   formatDay,
   formatMoney,
   minimumPeriodsLabel,
+  packClassesLeftText,
   packLabel,
   paymentMethodUsesReference,
   paysLabel,
@@ -163,9 +164,9 @@ export default function MembershipScreen() {
     const settled = mine.data.memberships.find(
       (m) => m.status === "active" && m.paymentRequired && m.upfront,
     );
-    const classes = mine.data.memberships.find(
+    const limited = mine.data.memberships.find(
       (m) => m.status === "active" && m.classes,
-    )?.classes;
+    );
     const packUntil = mine.data.memberships.find(
       (m) => m.status === "active" && m.packClasses !== null && m.validUntil,
     )?.validUntil;
@@ -199,7 +200,11 @@ export default function MembershipScreen() {
                 : packUntil
                   ? [`Your class pack is valid until ${formatDay(packUntil)}.`]
                   : ["Your membership is up to date."]),
-              classes ? classesUsedText(classes) : null,
+              limited?.classes
+                ? limited.packClasses !== null
+                  ? `${packClassesLeftText(limited.classes)}.`
+                  : classesUsedText(limited.classes)
+                : null,
             ]
               .filter(Boolean)
               .join(" ")}

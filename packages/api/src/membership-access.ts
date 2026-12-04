@@ -106,7 +106,7 @@ interface MembershipAccess {
   assignments: ApplicableAssignment[];
   sessionAssignments: HeldAssignment[];
   accessSource: "staff" | "membership" | null;
-  packEndedOn: string | null;
+  packEnded: { endMonth: string; today: string } | null;
 }
 
 interface AccessQuery {
@@ -140,7 +140,7 @@ export async function loadMembershipAccess(
       assignments: [],
       sessionAssignments: [],
       accessSource: "staff",
-      packEndedOn: null,
+      packEnded: null,
     };
   }
   const sessionAt = input.sessionAt ?? input.now;
@@ -180,7 +180,7 @@ export async function loadMembershipAccess(
       assignments: [],
       sessionAssignments: [],
       accessSource: null,
-      packEndedOn: null,
+      packEnded: null,
     };
   }
 
@@ -303,6 +303,20 @@ export async function loadMembershipAccess(
     assignments: sessionAssignments,
     at: sessionAt,
   });
+  const packEndedOn = held
+    .flatMap((a) =>
+      a.packWeeks !== null &&
+      a.status === "active" &&
+      a.endMonth !== null &&
+      a.endMonth <= sessionDay &&
+      coverage.some(
+        (c) => c.planId === a.planId && c.entityId === input.entityId,
+      )
+        ? [a.endMonth]
+        : [],
+    )
+    .sort()
+    .at(-1);
   return {
     now: nowVerdict,
     atSession: sessionVerdict,
@@ -313,21 +327,7 @@ export async function loadMembershipAccess(
     )
       ? "membership"
       : null,
-    packEndedOn:
-      held
-        .flatMap((a) =>
-          a.packWeeks !== null &&
-          a.status === "active" &&
-          a.endMonth !== null &&
-          a.endMonth <= sessionDay &&
-          coverage.some(
-            (c) => c.planId === a.planId && c.entityId === input.entityId,
-          )
-            ? [a.endMonth]
-            : [],
-        )
-        .sort()
-        .at(-1) ?? null,
+    packEnded: packEndedOn ? { endMonth: packEndedOn, today: nowDay } : null,
   };
 }
 

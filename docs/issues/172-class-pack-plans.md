@@ -38,3 +38,19 @@ Count the classes of a pack between its payment row's `month` (the paid day, whi
 - Buying a second pack while one still runs. The student waits for the end, or staff end the old one first.
 - In Calendar months mode, confirming a claim does not move the pack start, as for any membership there; Record with a Paid on day does.
 - Card payment for packs, and packs for visitors.
+
+## Addendum, 2026-12-04: pack class count (ticket #47)
+
+A pack now counts its classes. The rule is the class limit of ADR 171, with no second counter.
+
+1. **Same count.** `planClassLimits` in `packages/api/src/class-limit.ts` reads `pack_classes` as the limit of a pack plan. The pack's one period runs from the payment row's `month` (the paid day) to `end_month`, so `classLimitMessage` counts it with `classAllowance`. A class counts when it is booked or marked present and not cancelled. One class counts once. A cancelled booking gives the class back.
+2. **Messages.** When a pack blocks, the gate says "Your pack is used up. Ask your gym about a new plan." (`PACK_USED_UP`). A plan with a class limit keeps "8 of 8 classes used this period." From the pack's end day, `packEndedReason` says "Your pack has ended. It was valid until 9 Dec 2026. Choose a new plan to book classes.", even with classes left. For a class after the end of a pack that still runs, it keeps the ADR 172 text. `loadMembershipAccess` returns `packEnded` with today, so the gate can tell the two apart.
+3. **Same gate.** `booking.book` and the desk check-in pass the class id and are refused. Staff roster marks never call the gate and still count. With payment off nothing is counted.
+4. **Screens.** `accessPlan.mine` returns `classes: { used, limit }` for a pack. Staff get the same count from `accessPlan.packClassesFor`, a branch procedure, because `forUser` runs at the organization tier and cannot read class rows under RLS. Students see "6 of 10 classes left." beside Valid until, on the web and in the app. The Membership tab shows "Class pack of 10 classes · 6 of 10 classes left".
+
+No migration.
+
+### Not done
+
+- A used-up pack still runs until its end date, so the student cannot choose a new plan before then. Staff end it first and give a new one.
+- Packs for visitors, refunds and moving classes between packs.

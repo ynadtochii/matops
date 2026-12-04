@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { ApplicableAssignment } from "../src/membership-access";
-import { packEndedReason, packEndsOn, packLabel } from "../src/class-pack";
+import { classAllowance } from "../src/class-limit";
+import {
+  packClassesLeftText,
+  packEndedReason,
+  packEndsOn,
+  packLabel,
+} from "../src/class-pack";
 import { membershipAccess } from "../src/membership-access";
 import {
   currentPeriod,
@@ -128,9 +134,83 @@ describe("pack wording", () => {
     expect(packLabel(1, 1)).toBe("1 class, valid 1 week");
   });
 
-  it("names the last valid day when the pack has ended", () => {
-    expect(packEndedReason("2027-02-26")).toBe(
+  it("says the pack has ended once its end day has come", () => {
+    expect(packEndedReason("2027-02-26", "2027-02-26")).toBe(
+      "Your pack has ended. It was valid until 25 Feb 2027. Choose a new plan to book classes.",
+    );
+  });
+
+  it("names the last valid day for a class after a running pack", () => {
+    expect(packEndedReason("2027-02-26", "2027-02-01")).toBe(
       "Your class pack is valid until 25 Feb 2027. Choose a new plan to book classes after that.",
     );
+  });
+
+  it("says how many classes are left", () => {
+    expect(packClassesLeftText({ used: 4, limit: 10 })).toBe(
+      "6 of 10 classes left",
+    );
+    expect(packClassesLeftText({ used: 0, limit: 1 })).toBe(
+      "1 of 1 class left",
+    );
+    expect(packClassesLeftText({ used: 3, limit: 2 })).toBe(
+      "0 of 2 classes left",
+    );
+  });
+});
+
+describe("pack class count", () => {
+  const pack = {
+    limit: 2,
+    from: "2026-11-12",
+    until: packEndsOn("2026-11-12", 4),
+  };
+  const use = (classId: string, day: string, over = {}) => ({
+    classId,
+    day,
+    bookingStatus: "booked" as const,
+    attendanceStatus: "unmarked" as const,
+    classCancelled: false,
+    ...over,
+  });
+
+  it("uses one class for each class booked or attended inside the pack", () => {
+    const uses = [
+      use("a", "2026-11-12"),
+      use("b", "2026-12-09", {
+        bookingStatus: "none",
+        attendanceStatus: "present",
+      }),
+    ];
+    expect(classAllowance({ ...pack, uses, classId: "c" })).toEqual({
+      limit: 2,
+      used: 2,
+      left: 0,
+      allowed: false,
+    });
+  });
+
+  it("gives a class back when the booking or the class is cancelled", () => {
+    const uses = [
+      use("a", "2026-11-20", { bookingStatus: "cancelled" }),
+      use("b", "2026-11-21", { classCancelled: true }),
+      use("c", "2026-11-22"),
+    ];
+    expect(classAllowance({ ...pack, uses, classId: "d" }).left).toBe(1);
+  });
+
+  it("does not count classes before the paid day or from the end day", () => {
+    const uses = [use("a", "2026-11-11"), use("b", "2026-12-10")];
+    expect(classAllowance({ ...pack, uses, classId: "c" }).used).toBe(0);
+  });
+
+  it("counts a class once and lets a counted class through", () => {
+    const uses = [
+      use("a", "2026-11-20", { attendanceStatus: "present" }),
+      use("a", "2026-11-20"),
+      use("b", "2026-11-21"),
+    ];
+    const full = classAllowance({ ...pack, uses, classId: "a" });
+    expect([full.used, full.allowed]).toEqual([2, true]);
   });
 });
