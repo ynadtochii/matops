@@ -190,6 +190,13 @@
       "when": 1796209694688,
       "tag": "0026_period_weeks",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796378566183,
+      "tag": "0027_min_periods",
+      "breakpoints": true
     }
   ]
 }

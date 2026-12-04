@@ -41,6 +41,7 @@ import {
   formatPeriod,
   isStaffRole,
   localDateISO,
+  lowestPeriods,
   paidUntil,
   paymentDateProblem,
   paymentDay,
@@ -81,7 +82,7 @@ import {
   withDroppedDueDates,
 } from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
-import { takenMonths } from "../../purchase-write";
+import { paidAssignmentIds, takenMonths } from "../../purchase-write";
 import {
   organizationManagerIdentityProcedure,
   organizationManagerProcedure,
@@ -793,6 +794,7 @@ export const planHolderProcedures = {
           planId: accessAssignment.planId,
           planName: accessPlan.name,
           archived: accessPlan.archivedAt,
+          minPeriods: accessPlan.minPeriods,
           status: accessAssignment.status,
           startMonth: accessAssignment.startMonth,
           startsOn: accessAssignment.startsOn,
@@ -878,6 +880,11 @@ export const planHolderProcedures = {
             .orderBy(asc(membershipPurchase.firstMonth))
         : [];
 
+      const paid = await paidAssignmentIds(
+        ctx.db,
+        rows.map((r) => r.id),
+      );
+
       return rows.map((r) => {
         const now = standing.find((m) => m.assignmentId === r.id);
         const change = waiting.find((c) => c.sourceAssignmentId === r.id);
@@ -924,6 +931,7 @@ export const planHolderProcedures = {
           planId: r.planId,
           planName: r.planName,
           planArchived: r.archived !== null,
+          lowestPeriods: lowestPeriods(r.minPeriods, paid.has(r.id)),
           status: r.status,
           startMonth: r.startMonth,
           endMonth: r.endMonth,

@@ -8,6 +8,7 @@ import {
   formatDay,
   formatMoney,
   MAX_UPFRONT_MONTHS,
+  minimumPeriodsLabel,
   paidOnProblem,
   periodNoun,
   periodsLabel,
@@ -47,7 +48,8 @@ export function RecordMonthsDialog({
   const methods = useQuery(trpc.paymentMethod.list.queryOptions());
   const currency = plan?.currentAmount?.currency ?? plan?.currency ?? "EUR";
   const monthly = plan?.currentAmount?.priceMinor ?? plan?.priceMinor ?? 0;
-  const [months, setMonths] = useState("3");
+  const lowest = held.lowestPeriods;
+  const [months, setMonths] = useState(String(lowest > 1 ? lowest : 3));
   const [methodId, setMethodId] = useState("");
   const [total, setTotal] = useState("");
   const [note, setNote] = useState("");
@@ -59,7 +61,7 @@ export function RecordMonthsDialog({
   const [error, setError] = useState<string | null>(null);
   const count = Number(months);
   const valid =
-    Number.isInteger(count) && count >= 1 && count <= MAX_UPFRONT_MONTHS;
+    Number.isInteger(count) && count >= lowest && count <= MAX_UPFRONT_MONTHS;
   const quote = valid
     ? upfrontTotal(monthly, plan?.discount ?? null, count)
     : null;
@@ -88,13 +90,16 @@ export function RecordMonthsDialog({
           {plan?.discount
             ? ` ${upfrontRuleLabel(plan.discount, currency, weeks)}.`
             : ""}
+          {lowest > 1
+            ? ` ${minimumPeriodsLabel(lowest, weeks)} on the first payment.`
+            : ""}
         </p>
         <form
           className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid) {
-              setError(`Pick 1 to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
+              setError(`Pick ${lowest} to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
               return;
             }
             const custom = total.trim()

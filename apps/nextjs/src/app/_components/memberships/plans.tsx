@@ -12,6 +12,7 @@ import {
   formatMoney,
   formatMonth,
   MAX_UPFRONT_MONTHS,
+  minimumPeriodsLabel,
   nextMonth,
   periodNoun,
   periodsLabel,
@@ -35,6 +36,7 @@ import { FieldError } from "@matops/ui/field";
 import { Input } from "@matops/ui/input";
 import { Label } from "@matops/ui/label";
 import { FOCUS_RING } from "@matops/ui/motion";
+import { Select } from "@matops/ui/select";
 import { Textarea } from "@matops/ui/textarea";
 import { toast } from "@matops/ui/toast";
 import {
@@ -192,6 +194,12 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
     trpc.accessPlan.archive.mutationOptions({
       onSuccess: invalidate,
       onError: (e) => toast.error(e.message),
+    }),
+  );
+  const minPeriods = useMutation(
+    trpc.accessPlan.setMinPeriods.mutationOptions({
+      onSuccess: invalidate,
+      onError: (e) => toast.error(e.message || "Couldn't save that."),
     }),
   );
   const [pricing, setPricing] = useState(false);
@@ -383,6 +391,39 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
                   >
                     {plan.discount ? "Change" : "Add a discount"}
                   </Button>
+                )}
+              </dd>
+
+              <dt className="text-muted-foreground">
+                {owner ? (
+                  <label htmlFor={`plan-min-${plan.id}`}>First payment</label>
+                ) : (
+                  "First payment"
+                )}
+              </dt>
+              <dd>
+                {owner ? (
+                  <Select
+                    id={`plan-min-${plan.id}`}
+                    value={plan.minPeriods}
+                    disabled={minPeriods.isPending}
+                    onChange={(e) =>
+                      minPeriods.mutate({
+                        planId: plan.id,
+                        minPeriods: Number(e.target.value),
+                      })
+                    }
+                  >
+                    {Array.from({ length: MAX_UPFRONT_MONTHS }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>
+                        {minimumPeriodsLabel(i + 1, plan.periodWeeks) ??
+                          `Any length, from 1 ${periodNoun(plan.periodWeeks)}`}
+                      </option>
+                    ))}
+                  </Select>
+                ) : (
+                  (minimumPeriodsLabel(plan.minPeriods, plan.periodWeeks) ??
+                  `Any length, from 1 ${periodNoun(plan.periodWeeks)}`)
                 )}
               </dd>
             </>

@@ -43,6 +43,8 @@ export const UpfrontRuleSchema = z
     message: "Pick a percent or a price per month",
   });
 
+const MinPeriodsSchema = z.number().int().min(1).max(MAX_UPFRONT_MONTHS);
+
 export const CreateAccessPlanSchema = z
   .object({
     name: lineText(1, 80),
@@ -56,6 +58,7 @@ export const CreateAccessPlanSchema = z
     priceMinor: PriceMinorSchema.optional(),
     currency: CurrencySchema.optional(),
     discount: UpfrontRuleSchema.optional(),
+    minPeriods: MinPeriodsSchema.optional(),
   })
   .refine(
     (v) => (v.priceMinor === undefined) === (v.currency === undefined),
@@ -319,6 +322,11 @@ export const ReorderPaymentMethodsSchema = z.object({
     .min(1)
     .max(MAX_PAYMENT_METHODS)
     .refine((ids) => new Set(ids).size === ids.length, "Each method once"),
+});
+
+export const SetPlanMinPeriodsSchema = z.object({
+  planId: z.uuid(),
+  minPeriods: MinPeriodsSchema,
 });
 
 export const SetPlanStaffOnlySchema = z.object({
