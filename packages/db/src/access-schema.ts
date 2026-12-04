@@ -64,6 +64,9 @@ export const accessPlan = pgTable(
     kind: t.text().$type<PlanKind>().notNull().default("period"),
     packClasses: t.smallint(),
     packWeeks: t.smallint(),
+    onSaleFrom: t.date(),
+    onSaleUntil: t.date(),
+    membersKeepUntil: t.date(),
     createdAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: t
       .timestamp({ withTimezone: true })
@@ -96,6 +99,10 @@ export const accessPlan = pgTable(
     check(
       "access_plan_kind_shape",
       sql`(kind = 'period' and pack_classes is null and pack_weeks is null) or (kind = 'pack' and pack_classes between 1 and 999 and pack_weeks between 1 and 52 and discount_from_months is null and min_periods = 1 and classes_per_period is null)`,
+    ),
+    check(
+      "access_plan_sale_dates",
+      sql`on_sale_from is null or on_sale_until is null or on_sale_from <= on_sale_until`,
     ),
   ],
 );

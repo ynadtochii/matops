@@ -10,6 +10,7 @@ import type { UpfrontRule } from "@matops/domain";
 import {
   classLimitLabel,
   discountProblem,
+  formatDay,
   formatMoney,
   formatMonth,
   MAX_CLASSES_PER_PERIOD,
@@ -21,6 +22,7 @@ import {
   periodNoun,
   periodsLabel,
   perPeriodLabel,
+  saleDatesLabel,
   upfrontRuleLabel,
   upfrontTotal,
 } from "@matops/domain";
@@ -255,6 +257,12 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
               <span className="text-warning text-sm">No price yet</span>
             )}
             {plan.archived && <Badge>Archived</Badge>}
+            {!plan.archived && plan.sale === "upcoming" && plan.onSaleFrom && (
+              <Badge tone="info">Starts on {formatDay(plan.onSaleFrom)}</Badge>
+            )}
+            {!plan.archived && plan.sale === "ended" && (
+              <Badge tone="warning">Sale ended</Badge>
+            )}
           </div>
           <span className="text-muted-foreground inline-flex items-center gap-1.5 text-sm tabular-nums">
             <Users className="size-3.5" aria-hidden />
@@ -327,6 +335,24 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
                   ? "Hidden. Staff assign it from a student's profile"
                   : "Students can choose this plan"}
             </label>
+          </dd>
+
+          <dt className="text-muted-foreground">
+            {owner ? (
+              <label htmlFor={`plan-sale-from-${plan.id}`}>On sale</label>
+            ) : (
+              "On sale"
+            )}
+          </dt>
+          <dd>
+            {owner ? (
+              <SaleDatesField
+                key={`${plan.onSaleFrom}-${plan.onSaleUntil}`}
+                plan={plan}
+              />
+            ) : (
+              saleDatesLabel(plan)
+            )}
           </dd>
 
           {priced && (
@@ -476,6 +502,81 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
         <p className="text-warning text-sm">
           Students can&apos;t choose this plan until it has a way to pay.
         </p>
+      )}
+    </div>
+  );
+}
+
+function SaleDatesField({ plan }: { plan: Plan }) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const [from, setFrom] = useState(plan.onSaleFrom ?? "");
+  const [until, setUntil] = useState(plan.onSaleUntil ?? "");
+  const save = useMutation(
+    trpc.accessPlan.setSaleDates.mutationOptions({
+      onSuccess: () =>
+        queryClient.invalidateQueries(trpc.accessPlan.list.pathFilter()),
+      onError: (e) => toast.error(e.message || "Couldn't save that."),
+    }),
+  );
+  const onSaleFrom = from || null;
+  const onSaleUntil = until || null;
+  const valid =
+    onSaleFrom === null || onSaleUntil === null || onSaleFrom <= onSaleUntil;
+  const commit = () => {
+    if (
+      !valid ||
+      (onSaleFrom === plan.onSaleFrom && onSaleUntil === plan.onSaleUntil)
+    ) {
+      return;
+    }
+    save.mutate({ planId: plan.id, onSaleFrom, onSaleUntil });
+  };
+  const errorId = `plan-sale-${plan.id}-error`;
+  const onKeyDown = (e: { key: string }) => {
+    if (e.key === "Enter") commit();
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          id={`plan-sale-from-${plan.id}`}
+          type="date"
+          className="w-44"
+          aria-label="First day on sale"
+          value={from}
+          max={until || undefined}
+          disabled={save.isPending}
+          aria-invalid={!valid}
+          aria-describedby={valid ? undefined : errorId}
+          onChange={(e) => setFrom(e.target.value)}
+          onBlur={commit}
+          onKeyDown={onKeyDown}
+        />
+        <span className="text-muted-foreground">until</span>
+        <Input
+          type="date"
+          className="w-44"
+          aria-label="Last day on sale"
+          value={until}
+          min={from || undefined}
+          disabled={save.isPending}
+          aria-invalid={!valid}
+          aria-describedby={valid ? undefined : errorId}
+          onChange={(e) => setUntil(e.target.value)}
+          onBlur={commit}
+          onKeyDown={onKeyDown}
+        />
+      </div>
+      {valid ? (
+        <span className="text-muted-foreground text-xs">
+          Leave a date empty for no limit. Both days are included.
+        </span>
+      ) : (
+        <FieldError id={errorId}>
+          The first day on sale cannot be after the last day.
+        </FieldError>
       )}
     </div>
   );

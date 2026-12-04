@@ -1,5 +1,6 @@
 import type { Money } from "./plan-price";
 import { formatDeadline } from "./membership-month";
+import { formatDay } from "./membership-period";
 
 export interface PlanOffer {
   id: string;
@@ -9,11 +10,35 @@ export interface PlanOffer {
   amount: Money | null;
   cardLink: boolean;
   waysToPay: number;
+  onSaleFrom: string | null;
+  onSaleUntil: string | null;
+}
+
+export interface SaleDates {
+  onSaleFrom: string | null;
+  onSaleUntil: string | null;
+}
+
+export type SaleState = "upcoming" | "on" | "ended";
+
+export function saleState(sale: SaleDates, today: string): SaleState {
+  if (sale.onSaleFrom !== null && today < sale.onSaleFrom) return "upcoming";
+  if (sale.onSaleUntil !== null && today > sale.onSaleUntil) return "ended";
+  return "on";
+}
+
+export function saleDatesLabel(sale: SaleDates): string {
+  const from = sale.onSaleFrom && formatDay(sale.onSaleFrom);
+  const until = sale.onSaleUntil && formatDay(sale.onSaleUntil);
+  if (from && until) return `From ${from} until ${until}`;
+  if (from) return `From ${from}`;
+  if (until) return `Until ${until}`;
+  return "No dates";
 }
 
 export function choosablePlans<T extends PlanOffer>(
   plans: readonly T[],
-  input: { entityId: string },
+  input: { entityId: string; today: string },
 ): T[] {
   return plans
     .filter(
@@ -23,7 +48,8 @@ export function choosablePlans<T extends PlanOffer>(
         p.entityIds.includes(input.entityId) &&
         p.amount !== null &&
         p.amount.priceMinor > 0 &&
-        (p.cardLink || p.waysToPay > 0),
+        (p.cardLink || p.waysToPay > 0) &&
+        saleState(p, input.today) === "on",
     )
     .sort(
       (a, b) =>

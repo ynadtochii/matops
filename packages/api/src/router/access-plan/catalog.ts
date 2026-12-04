@@ -32,6 +32,7 @@ import {
   isOwner,
   monthOf,
   rowForMonth,
+  saleState,
 } from "@matops/domain";
 import {
   ArchiveAccessPlanSchema,
@@ -43,6 +44,7 @@ import {
   SetPlanMethodSchema,
   SetPlanMinPeriodsSchema,
   SetPlanPaymentLinkSchema,
+  SetPlanSaleDatesSchema,
   SetPlanStaffOnlySchema,
 } from "@matops/validators";
 
@@ -280,7 +282,9 @@ export const planCatalogProcedures = {
       })
       .from(accessAssignment);
     const gaps = await coverageGaps(ctx.db);
-    const { month, periodMode, periodWeeks } = await currentMonthOf(ctx.db);
+    const { month, today, periodMode, periodWeeks } = await currentMonthOf(
+      ctx.db,
+    );
     const prices = await ctx.db
       .select({
         planId: accessPlanPrice.planId,
@@ -319,6 +323,9 @@ export const planCatalogProcedures = {
         discount: planRule(p),
         minPeriods: p.minPeriods,
         classesPerPeriod: p.classesPerPeriod,
+        onSaleFrom: p.onSaleFrom,
+        onSaleUntil: p.onSaleUntil,
+        sale: saleState(p, today),
         pack:
           p.kind === "pack" && p.packClasses !== null && p.packWeeks !== null
             ? { classes: p.packClasses, weeks: p.packWeeks }
@@ -582,6 +589,17 @@ export const planCatalogProcedures = {
       await ctx.db
         .update(accessPlan)
         .set({ classesPerPeriod: input.classesPerPeriod })
+        .where(eq(accessPlan.id, input.planId));
+      return { ok: true as const };
+    }),
+
+  setSaleDates: organizationOwnerProcedure
+    .input(SetPlanSaleDatesSchema)
+    .mutation(async ({ ctx, input }) => {
+      await loadPlan(ctx.db, input.planId);
+      await ctx.db
+        .update(accessPlan)
+        .set({ onSaleFrom: input.onSaleFrom, onSaleUntil: input.onSaleUntil })
         .where(eq(accessPlan.id, input.planId));
       return { ok: true as const };
     }),

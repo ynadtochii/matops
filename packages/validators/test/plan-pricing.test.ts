@@ -5,6 +5,7 @@ import {
   SetAccessPlanPriceSchema,
   SetPlanClassLimitSchema,
   SetPlanMinPeriodsSchema,
+  SetPlanSaleDatesSchema,
 } from "../src/access-plan";
 
 const base = { name: "BJJ + Gym", entityIds: [] };
@@ -145,6 +146,27 @@ describe("classes per period", () => {
         SetPlanClassLimitSchema.safeParse({ planId, classesPerPeriod }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe("SetPlanSaleDatesSchema", () => {
+  const planId = "00000000-0000-4000-8000-000000000001";
+  const valid = (onSaleFrom: string | null, onSaleUntil: string | null) =>
+    SetPlanSaleDatesSchema.safeParse({ planId, onSaleFrom, onSaleUntil })
+      .success;
+
+  it("accepts either date, both, the same day or none", () => {
+    expect(valid(null, null)).toBe(true);
+    expect(valid("2027-01-01", null)).toBe(true);
+    expect(valid(null, "2027-03-31")).toBe(true);
+    expect(valid("2027-01-01", "2027-03-31")).toBe(true);
+    expect(valid("2027-01-01", "2027-01-01")).toBe(true);
+  });
+
+  it("refuses a start after the end and a date that is not a day", () => {
+    expect(valid("2027-04-01", "2027-03-31")).toBe(false);
+    expect(valid("2027-02-30", null)).toBe(false);
+    expect(valid("1 Jan 2027", null)).toBe(false);
   });
 });
 

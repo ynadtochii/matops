@@ -2,6 +2,7 @@
 
 ## Unreleased: first release, one academy
 
+- Plan sale dates (ADR 174, spec S9, O7). The owner sets an optional first and last day on sale on a plan in Plans. Students see and choose the plan only on those days, both included, in the academy time zone. Plans shows "Starts on 1 Jan 2027" or "Sale ended". Staff can still assign it. Migration `0030_plan_sale_dates` adds `access_plan.on_sale_from`, `on_sale_until` and `members_keep_until` (used by the next ticket).
 - Choose again after a used-up pack (ADR 173, spec S9, O7). A pack with no classes left has ended: booking and the desk check-in say "Choose a membership to book classes at ...", and Membership shows the plan list. The student chooses a new plan without asking the gym. The old pack is ended, not deleted, and keeps its payments. A student choosing a plan no longer brings back a cancelled membership. No migration.
 - A class pack now starts on the day it is paid in every path: a manager's Record payment and a confirmed claim in Calendar months mode no longer keep the day it was chosen (ADR 172 addendum). No migration.
 - Pack class count (ADR 172 addendum, spec S9, O7). Each class booked or marked present uses one class from the member's pack, and a cancelled booking gives it back. Booking and the desk check-in say "Your pack is used up." or "Your pack has ended."; staff roster marks are never blocked. Students and staff see "6 of 10 classes left". No migration.

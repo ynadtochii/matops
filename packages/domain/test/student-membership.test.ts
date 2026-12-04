@@ -8,11 +8,14 @@ import {
   choosablePlans,
   membershipBanner,
   membershipBannerText,
+  saleDatesLabel,
+  saleState,
 } from "../src/student-membership";
 
 const MAT = "e_mat";
 const NOW = new Date("2026-11-03T10:00:00Z");
 const LATER = new Date("2026-11-08T00:00:00Z");
+const TODAY = "2026-11-03";
 
 const offer = (over: Partial<PlanOffer> & { id: string }): PlanOffer => ({
   archived: false,
@@ -21,6 +24,8 @@ const offer = (over: Partial<PlanOffer> & { id: string }): PlanOffer => ({
   amount: { priceMinor: 5000, currency: "EUR" },
   cardLink: true,
   waysToPay: 1,
+  onSaleFrom: null,
+  onSaleUntil: null,
   ...over,
 });
 
@@ -35,10 +40,9 @@ describe("choosablePlans", () => {
       offer({ id: "unpriced", amount: null }),
       offer({ id: "free", amount: { priceMinor: 0, currency: "EUR" } }),
     ];
-    expect(choosablePlans(plans, { entityId: MAT }).map((p) => p.id)).toEqual([
-      "eight",
-      "unlimited",
-    ]);
+    expect(
+      choosablePlans(plans, { entityId: MAT, today: TODAY }).map((p) => p.id),
+    ).toEqual(["eight", "unlimited"]);
   });
 
   it("needs a card link or a way to pay that is on for the plan", () => {
@@ -48,10 +52,67 @@ describe("choosablePlans", () => {
       offer({ id: "none", cardLink: false, waysToPay: 0 }),
     ];
     expect(
-      choosablePlans(plans, { entityId: MAT })
+      choosablePlans(plans, { entityId: MAT, today: TODAY })
         .map((p) => p.id)
         .sort(),
     ).toEqual(["card", "cash"]);
+  });
+
+  it("offers a plan only on the days it is on sale, last day included", () => {
+    const plans = [
+      offer({ id: "starts-tomorrow", onSaleFrom: "2026-11-04" }),
+      offer({ id: "starts-today", onSaleFrom: TODAY }),
+      offer({ id: "ends-today", onSaleUntil: TODAY }),
+      offer({ id: "ended", onSaleUntil: "2026-11-02" }),
+      offer({
+        id: "window",
+        onSaleFrom: "2026-11-01",
+        onSaleUntil: "2026-11-30",
+      }),
+    ];
+    const ids = (today: string) =>
+      choosablePlans(plans, { entityId: MAT, today })
+        .map((p) => p.id)
+        .sort();
+    expect(ids(TODAY)).toEqual(["ends-today", "starts-today", "window"]);
+    expect(ids("2026-11-04")).toEqual([
+      "starts-today",
+      "starts-tomorrow",
+      "window",
+    ]);
+  });
+});
+
+describe("saleState", () => {
+  it("is on sale with no dates", () => {
+    expect(saleState({ onSaleFrom: null, onSaleUntil: null }, TODAY)).toBe(
+      "on",
+    );
+  });
+
+  it("is upcoming before the first day and ended after the last day", () => {
+    const sale = { onSaleFrom: "2026-11-04", onSaleUntil: "2026-11-10" };
+    expect(saleState(sale, TODAY)).toBe("upcoming");
+    expect(saleState(sale, "2026-11-04")).toBe("on");
+    expect(saleState(sale, "2026-11-10")).toBe("on");
+    expect(saleState(sale, "2026-11-11")).toBe("ended");
+  });
+});
+
+describe("saleDatesLabel", () => {
+  it("names the dates that are set", () => {
+    expect(saleDatesLabel({ onSaleFrom: null, onSaleUntil: null })).toBe(
+      "No dates",
+    );
+    expect(
+      saleDatesLabel({ onSaleFrom: "2027-01-01", onSaleUntil: null }),
+    ).toBe("From 1 Jan 2027");
+    expect(
+      saleDatesLabel({ onSaleFrom: null, onSaleUntil: "2027-03-31" }),
+    ).toBe("Until 31 Mar 2027");
+    expect(
+      saleDatesLabel({ onSaleFrom: "2027-01-01", onSaleUntil: "2027-03-31" }),
+    ).toBe("From 1 Jan 2027 until 31 Mar 2027");
   });
 });
 

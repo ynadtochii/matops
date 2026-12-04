@@ -73,7 +73,7 @@ export const studentPlanRouter = {
       if (!plan) {
         throw new TRPCError({
           code: "NOT_FOUND",
-          message: "That plan is not available any more. Pick another one.",
+          message: "That plan is not on offer today. Pick another one.",
         });
       }
 
