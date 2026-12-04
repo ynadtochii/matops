@@ -18,6 +18,10 @@ An owner sells a plan for a time, for example a Founders price. After the sale, 
 8. **Staff give it again.** `accessPlan.assign` does not read the day. After the day, `assignOne` does not restore an old membership of the plan that the day binds, so staff End it and assign again, and the new membership starts today and is not bound.
 9. **Code removed.** `usedUpPacks` is gone. Its callers read `packClassCounts` and call `membershipEnded` with both parts.
 
+10. **The day is not before the sale ends.** `keepUntilDateProblem` in `student-membership.ts` refuses a keep-until day before `onSaleUntil`. `setKeepUntil` and `setSaleDates` both check it and answer BAD_REQUEST with "Members keep it until cannot be before the last day on sale." With no sale end, any day is allowed.
+11. **The minimum stops at the day.** A first payment that covers every period up to the day meets the plan's minimum, even when that is fewer periods than the minimum. `requireMinimumPeriods` takes the covered periods and accepts when the next period cannot be paid. `mine` caps `upfront.minMonths` at the number of payable periods.
+12. **A class after the day, while today is paid.** Booking that class says "Your plan ends on 31 Jan 2027. You can book classes up to that day.", or "Pay for the period of this class to book it." when that period can still be paid (`keepUntilBookingReason`). "Choose a membership" would be wrong here, because the Membership page still shows the current plan. `loadMembershipAccess` returns it as `keepUntilReason`, and `bookingGate` uses it for a `not-covered` verdict.
+
 ## Data
 
 No migration. `members_keep_until` came with `0030_plan_sale_dates`.

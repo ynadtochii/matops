@@ -58,6 +58,25 @@ export function keepUntilRefusal(until: string): string {
   return `This plan ends on ${formatDay(until)}. A payment can only cover periods that start by then.`;
 }
 
+export function keepUntilBookingReason(
+  until: string,
+  periodPayable: boolean,
+): string {
+  return periodPayable
+    ? `Your plan ends on ${formatDay(until)}. Pay for the period of this class to book it.`
+    : `Your plan ends on ${formatDay(until)}. You can book classes up to that day.`;
+}
+
+export function keepUntilDateProblem(
+  sale: SaleDates,
+  until: string | null,
+): string | null {
+  if (until === null || sale.onSaleUntil === null) return null;
+  return until < sale.onSaleUntil
+    ? "Members keep it until cannot be before the last day on sale."
+    : null;
+}
+
 export function choosablePlans<T extends PlanOffer>(
   plans: readonly T[],
   input: { entityId: string; today: string },

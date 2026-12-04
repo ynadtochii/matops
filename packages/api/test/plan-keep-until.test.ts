@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { eq } from "@matops/db";
-import { accessAssignment, membershipMonth } from "@matops/db/schema";
+import { accessAssignment, entity, membershipMonth } from "@matops/db/schema";
 
 import type { Harness } from "./helpers";
-import { harness, rejectionCode, uploadProof } from "./helpers";
+import { harness, rejectionCode, seedClasses, uploadProof } from "./helpers";
 
 const ACAD = "acad_keep_until";
 const OWNER = "u_keep_owner";
@@ -14,6 +14,8 @@ const OTHER = "u_keep_other";
 const DESK = "u_keep_desk";
 const PLAIN = "u_keep_plain";
 const LATE = "u_keep_late";
+const MIN = "u_keep_min";
+const AFTER_KEEP = "00000000-0000-4000-8000-0000000e0001";
 const NOV = "2026-11-01";
 const KEEP_UNTIL = "2027-01-31";
 const NOT_COVERED = /^Choose a membership to book classes at /;
@@ -29,6 +31,7 @@ describe("members keep it until", () => {
   let otherAssignment: string;
   let deskAssignment: string;
   let plainAssignment: string;
+  let minAssignment: string;
 
   const owner = () => h.as(OWNER, ACAD);
   const manager = () => h.as(MANAGER, ACAD);
@@ -37,6 +40,14 @@ describe("members keep it until", () => {
     const held = (await as(userId).accessPlan.mine()).memberships[0];
     if (!held) throw new Error("no membership");
     return held;
+  };
+  const refusal = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return null;
   };
   const listed = async () =>
     (await manager().accessPlan.list()).find((p) => p.id === planId);
@@ -63,6 +74,7 @@ describe("members keep it until", () => {
           { userId: DESK, role: "student", status: "active" },
           { userId: PLAIN, role: "student", status: "active" },
           { userId: LATE, role: "student", status: "active" },
+          { userId: MIN, role: "student", status: "active" },
         ],
       },
     ]);
@@ -115,6 +127,28 @@ describe("members keep it until", () => {
     otherAssignment = await assign(OTHER, planId);
     deskAssignment = await assign(DESK, planId);
     plainAssignment = await assign(PLAIN, plainPlanId);
+    const minPlanId = (
+      await owner().accessPlan.create({
+        name: "Founders three",
+        entityIds: [ACAD],
+        priceMinor: 5000,
+        currency: "EUR",
+      })
+    ).id;
+    await owner().accessPlan.setSaleDates({
+      planId: minPlanId,
+      onSaleFrom: null,
+      onSaleUntil: "2026-11-30",
+    });
+    await owner().accessPlan.setKeepUntil({
+      planId: minPlanId,
+      membersKeepUntil: KEEP_UNTIL,
+    });
+    await owner().accessPlan.setMinPeriods({
+      planId: minPlanId,
+      minPeriods: 3,
+    });
+    minAssignment = await assign(MIN, minPlanId);
   });
 
   afterAll(async () => {
@@ -137,6 +171,30 @@ describe("members keep it until", () => {
       membersKeepUntil: KEEP_UNTIL,
     });
     expect((await listed())?.membersKeepUntil).toBe(KEEP_UNTIL);
+  });
+
+  it("refuses a date before the last day on sale", async () => {
+    const message =
+      "Members keep it until cannot be before the last day on sale.";
+    expect(
+      await refusal(
+        owner().accessPlan.setKeepUntil({
+          planId,
+          membersKeepUntil: "2026-11-29",
+        }),
+      ),
+    ).toBe(message);
+    expect(
+      await refusal(
+        owner().accessPlan.setSaleDates({
+          planId,
+          onSaleFrom: null,
+          onSaleUntil: "2027-02-01",
+        }),
+      ),
+    ).toBe(message);
+    expect((await listed())?.membersKeepUntil).toBe(KEEP_UNTIL);
+    expect((await listed())?.onSaleUntil).toBe("2026-11-30");
   });
 
   it("shows the end date to the student and to staff", async () => {
@@ -214,6 +272,47 @@ describe("members keep it until", () => {
       ),
     ).toBe("BAD_REQUEST");
     expect(await statuses(deskAssignment)).toEqual(["confirmed", "confirmed"]);
+  });
+
+  it("lowers the minimum to the periods left before the date", async () => {
+    const upfront = (await mine(MIN)).upfront;
+    expect(upfront?.minMonths).toBe(2);
+    expect(upfront?.maxMonths).toBe(2);
+    expect(
+      await refusal(
+        manager().accessPlan.recordPurchase({
+          assignmentId: minAssignment,
+          months: 1,
+        }),
+      ),
+    ).toMatch(/^The first payment on this plan covers at least /);
+    await manager().accessPlan.recordPurchase({
+      assignmentId: minAssignment,
+      months: 2,
+    });
+    expect(await statuses(minAssignment)).toEqual(["confirmed", "confirmed"]);
+  });
+
+  it("tells a paid student why a class after the date is refused", async () => {
+    await seedClasses(h.pg, [
+      {
+        id: AFTER_KEEP,
+        academyId: ACAD,
+        instructorId: OWNER,
+        startsInMinutes: 60,
+      },
+    ]);
+    await h.pg.query('UPDATE "class" SET starts_at = $1 WHERE id = $2', [
+      "2027-02-05T18:00:00Z",
+      AFTER_KEEP,
+    ]);
+    await h.exec
+      .update(entity)
+      .set({ bookingWindowDays: 90 })
+      .where(eq(entity.id, ACAD));
+    expect(await refusal(as(DESK).booking.book({ classId: AFTER_KEEP }))).toBe(
+      "Your plan ends on 31 Jan 2027. You can book classes up to that day.",
+    );
   });
 
   it("keeps a plan with no date as before", async () => {

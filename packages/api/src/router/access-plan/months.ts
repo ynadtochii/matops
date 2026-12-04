@@ -751,7 +751,7 @@ export const monthPaymentProcedures = {
         };
       }
       if (input.paid && currentStatus !== "reported") {
-        await requireMinimumPeriods(ctx.db, assignment, 1);
+        await requireMinimumPeriods(ctx.db, assignment, [input.month]);
         await requireKeepUntil(ctx.db, assignment, [input.month]);
       }
       const evidence = await monthEvidence(ctx.db, assignment, input.month);
@@ -936,7 +936,7 @@ export const monthPaymentProcedures = {
         };
       }
       await requireNoOpenHold(ctx.db, assignment.id);
-      await requireMinimumPeriods(ctx.db, assignment, 1);
+      await requireMinimumPeriods(ctx.db, assignment, [month]);
       await requireKeepUntil(ctx.db, assignment, [month]);
       const evidence = await monthEvidence(ctx.db, assignment, month);
       if (evidence.priceMinor === 0) {
@@ -1934,9 +1934,12 @@ export const monthPaymentProcedures = {
                 monthlyMinor: amount.priceMinor,
                 currency: amount.currency,
                 rule: plan ? planRule(plan) : null,
-                minMonths: lowestPeriods(
-                  plan?.minPeriods ?? 1,
-                  paid.has(m.assignmentId),
+                minMonths: Math.min(
+                  lowestPeriods(
+                    plan?.minPeriods ?? 1,
+                    paid.has(m.assignmentId),
+                  ),
+                  periods.length,
                 ),
                 maxMonths: periods.length,
               }

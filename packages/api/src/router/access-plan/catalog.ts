@@ -30,6 +30,7 @@ import {
   canPriceFrom,
   discountProblem,
   isOwner,
+  keepUntilDateProblem,
   monthOf,
   rowForMonth,
   saleState,
@@ -261,6 +262,14 @@ function requireDiscount(rule: UpfrontRule, monthlyMinor: number | null) {
           : "Check the discount: from 2 to 12 months, and a percent from 1 to 90 or a price per month.",
     });
   }
+}
+
+function requireKeepUntilDate(
+  sale: { onSaleFrom: string | null; onSaleUntil: string | null },
+  until: string | null,
+) {
+  const problem = keepUntilDateProblem(sale, until);
+  if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
 }
 
 export const planCatalogProcedures = {
@@ -598,7 +607,8 @@ export const planCatalogProcedures = {
   setSaleDates: organizationOwnerProcedure
     .input(SetPlanSaleDatesSchema)
     .mutation(async ({ ctx, input }) => {
-      await loadPlan(ctx.db, input.planId);
+      const plan = await loadPlan(ctx.db, input.planId);
+      requireKeepUntilDate(input, plan.membersKeepUntil);
       await ctx.db
         .update(accessPlan)
         .set({ onSaleFrom: input.onSaleFrom, onSaleUntil: input.onSaleUntil })
@@ -609,7 +619,8 @@ export const planCatalogProcedures = {
   setKeepUntil: organizationOwnerProcedure
     .input(SetPlanKeepUntilSchema)
     .mutation(async ({ ctx, input }) => {
-      await loadPlan(ctx.db, input.planId);
+      const plan = await loadPlan(ctx.db, input.planId);
+      requireKeepUntilDate(plan, input.membersKeepUntil);
       await ctx.db
         .update(accessPlan)
         .set({ membersKeepUntil: input.membersKeepUntil })

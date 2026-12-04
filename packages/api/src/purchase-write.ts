@@ -17,6 +17,7 @@ import {
   keepUntilRefusal,
   localDateISO,
   lowestPeriods,
+  nextPeriod,
   periodBoundary,
   periodPayable,
   periodsFrom,
@@ -92,9 +93,10 @@ export async function paidAssignmentIds(
 
 export async function requireMinimumPeriods(
   db: TenantTx,
-  assignment: { id: string; planId: string; periodWeeks: number | null },
-  months: number,
+  assignment: Assignment,
+  periodStarts: MonthKey[],
 ) {
+  const months = periodStarts.length;
   const [plan] = await db
     .select({ minPeriods: accessPlan.minPeriods })
     .from(accessPlan)
@@ -103,6 +105,13 @@ export async function requireMinimumPeriods(
   const paid = await paidAssignmentIds(db, [assignment.id]);
   const lowest = lowestPeriods(plan.minPeriods, paid.has(assignment.id));
   if (months >= lowest) return;
+  const last = periodStarts.at(-1);
+  if (
+    last &&
+    (await keepUntilProblem(db, assignment, [nextPeriod(last, assignment)]))
+  ) {
+    return;
+  }
   throw new TRPCError({
     code: "BAD_REQUEST",
     message: `The first payment on this plan covers at least ${periodsLabel(lowest, assignment.periodWeeks)}.`,
@@ -150,7 +159,6 @@ export async function quotePurchase(
   months: number,
   currentMonth: MonthKey,
 ) {
-  await requireMinimumPeriods(db, assignment, months);
   const taken = await takenMonths(db, [assignment.id], currentMonth);
   const firstMonth = upfrontStart(
     currentMonth,
@@ -158,6 +166,7 @@ export async function quotePurchase(
     assignment,
   );
   const covered = periodsFrom(firstMonth, assignment, months);
+  await requireMinimumPeriods(db, assignment, covered);
   if (!covered.every((month) => appliesInMonth(assignment, month))) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",

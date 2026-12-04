@@ -18,15 +18,19 @@ import {
   user,
 } from "@matops/db/schema";
 import {
+  accessAdmits,
   coveringAssignments,
   currentPeriod,
   isFreeMembershipMonth,
   isStaff,
+  keepUntilBinds,
+  keepUntilBookingReason,
   localDateISO,
   membershipAccess,
   membershipEnded,
   payDeadline,
   periodBoundary,
+  periodPayable,
   priceForMonth,
   runningOn,
 } from "@matops/domain";
@@ -110,6 +114,8 @@ interface MembershipAccess {
   sessionAssignments: HeldAssignment[];
   accessSource: "staff" | "membership" | null;
   packEnded: { endMonth: string; today: string } | null;
+  /** Why the class day is past the plan's keep-until day, while today is not. */
+  keepUntilReason: string | null;
 }
 
 interface AccessQuery {
@@ -145,6 +151,7 @@ export async function loadMembershipAccess(
       sessionAssignments: [],
       accessSource: "staff",
       packEnded: null,
+      keepUntilReason: null,
     };
   }
   const sessionAt = input.sessionAt ?? input.now;
@@ -167,6 +174,8 @@ export async function loadMembershipAccess(
       createdAt: accessAssignment.createdAt,
       packWeeks: accessPlan.packWeeks,
       membersKeepUntil: accessPlan.membersKeepUntil,
+      onSaleFrom: accessPlan.onSaleFrom,
+      onSaleUntil: accessPlan.onSaleUntil,
     })
     .from(accessAssignment)
     .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -186,6 +195,7 @@ export async function loadMembershipAccess(
       sessionAssignments: [],
       accessSource: null,
       packEnded: null,
+      keepUntilReason: null,
     };
   }
 
@@ -249,65 +259,53 @@ export async function loadMembershipAccess(
   // A membership only counts on the days its period covers (ADR 129, ADR 163),
   // and each one is judged in its own current period.
   const forDay = (day: string): HeldAssignment[] =>
-    runningOn(day, held).map(({ month, ...a }) => ({
-      id: a.id,
-      planId: a.planId,
-      periodStart: month,
-      periodEnd: periodBoundary(month, a),
-      status: a.status as ApplicableAssignment["status"],
-      ended: membershipEnded({
-        pack: packs.get(a.id) ?? null,
-        keep: {
-          until: a.membersKeepUntil,
-          startsOn: a.startsOn,
-          day,
-          periodPaid:
-            (months.find((m) => m.assignmentId === a.id && m.month === month)
-              ?.status ?? "unpaid") !== "unpaid",
-        },
-      }),
-      entityIds: coverage
-        .filter((c) => c.planId === a.planId)
-        .map((c) => c.entityId),
-      paymentRequired: !isFreeMembershipMonth(
-        (() => {
-          const recorded = months.find(
-            (m) => m.assignmentId === a.id && m.month === month,
-          );
-          return recorded?.priceMinor !== null &&
-            recorded?.priceMinor !== undefined &&
-            recorded.currency
-            ? {
-                priceMinor: recorded.priceMinor,
-                currency: recorded.currency,
-              }
+    runningOn(day, held).map(({ month, ...a }) => {
+      const recorded = months.find(
+        (m) => m.assignmentId === a.id && m.month === month,
+      );
+      return {
+        id: a.id,
+        planId: a.planId,
+        periodStart: month,
+        periodEnd: periodBoundary(month, a),
+        status: a.status as ApplicableAssignment["status"],
+        ended: membershipEnded({
+          pack: packs.get(a.id) ?? null,
+          keep: {
+            until: a.membersKeepUntil,
+            startsOn: a.startsOn,
+            day,
+            periodPaid: (recorded?.status ?? "unpaid") !== "unpaid",
+          },
+        }),
+        entityIds: coverage
+          .filter((c) => c.planId === a.planId)
+          .map((c) => c.entityId),
+        paymentRequired: !isFreeMembershipMonth(
+          recorded?.priceMinor != null && recorded.currency
+            ? { priceMinor: recorded.priceMinor, currency: recorded.currency }
             : priceForMonth(
                 prices.filter((p) => p.planId === a.planId),
                 month,
-              );
-        })(),
-      ),
-      paid:
-        months.find((m) => m.assignmentId === a.id && m.month === month)
-          ?.status === "confirmed",
-      paymentStatus:
-        (months.find((m) => m.assignmentId === a.id && m.month === month)
-          ?.status as ApplicableAssignment["paymentStatus"]) ?? "unpaid",
-      held: heldAssignmentIds.has(a.id),
-      awaitingStaff:
-        months.find((m) => m.assignmentId === a.id && m.month === month)
-          ?.cashPaidToName != null,
-      deadline:
-        months.find((m) => m.assignmentId === a.id && m.month === month)
-          ?.deadline ??
-        payDeadline({
-          month,
-          startMonth: a.startMonth,
-          joinedOn: a.startsOn,
-          periodWeeks: a.periodWeeks,
-          policy: calendar,
-        }),
-    }));
+              ),
+        ),
+        paid: recorded?.status === "confirmed",
+        paymentStatus:
+          (recorded?.status as ApplicableAssignment["paymentStatus"]) ??
+          "unpaid",
+        held: heldAssignmentIds.has(a.id),
+        awaitingStaff: recorded?.cashPaidToName != null,
+        deadline:
+          recorded?.deadline ??
+          payDeadline({
+            month,
+            startMonth: a.startMonth,
+            joinedOn: a.startsOn,
+            periodWeeks: a.periodWeeks,
+            policy: calendar,
+          }),
+      };
+    });
 
   const nowAssignments = forDay(nowDay);
   const nowVerdict = membershipAccess({
@@ -324,6 +322,29 @@ export async function loadMembershipAccess(
     assignments: sessionAssignments,
     at: sessionAt,
   });
+  const keepUntilReason =
+    accessAdmits(nowVerdict) && sessionVerdict === "not-covered"
+      ? (sessionAssignments.flatMap((s) => {
+          const a = held.find((h) => h.id === s.id);
+          return a &&
+            s.ended &&
+            s.status === "active" &&
+            s.entityIds.includes(input.entityId) &&
+            keepUntilBinds(a.membersKeepUntil, a.startsOn) &&
+            sessionDay > a.membersKeepUntil
+            ? [
+                keepUntilBookingReason(
+                  a.membersKeepUntil,
+                  periodPayable(a, {
+                    startsOn: a.startsOn,
+                    periodStart: s.periodStart,
+                    today: nowDay,
+                  }),
+                ),
+              ]
+            : [];
+        })[0] ?? null)
+      : null;
   const packEndedOn = held
     .flatMap((a) =>
       a.packWeeks !== null &&
@@ -351,6 +372,7 @@ export async function loadMembershipAccess(
         ? "membership"
         : null,
     packEnded: packEndedOn ? { endMonth: packEndedOn, today: nowDay } : null,
+    keepUntilReason,
   };
 }
 
