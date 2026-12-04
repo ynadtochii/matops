@@ -13,6 +13,7 @@ import {
   formatMoney,
   formatRank,
   isStaffRole,
+  packClassesLeftText,
   packLabel,
   perPeriodLabel,
   RANK_SYSTEMS,
@@ -401,6 +402,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                   <span className="text-muted-foreground text-xs">
                     Class pack of {h.packClasses}{" "}
                     {h.packClasses === 1 ? "class" : "classes"}
+                    {h.classes ? ` · ${packClassesLeftText(h.classes)}` : ""}
                   </span>
                 )}
                 {h.status === "active" &&

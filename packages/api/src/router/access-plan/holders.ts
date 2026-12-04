@@ -34,6 +34,7 @@ import {
 import {
   addDays,
   appliesInMonth,
+  classesUsedBetween,
   currentPeriod,
   earliestKey,
   formatDay,
@@ -67,6 +68,7 @@ import {
 } from "@matops/validators";
 
 import type { BookingToReview } from "../../membership-access";
+import { loadClassUses } from "../../class-limit";
 import { studentRosterOf } from "../../members";
 import {
   bookingsNeedingReview,
@@ -894,9 +896,34 @@ export const planHolderProcedures = {
         ctx.db,
         rows.map((r) => r.id),
       );
+      const packs = rows.flatMap((r) => {
+        const now = standing.find((m) => m.assignmentId === r.id);
+        return r.packClasses !== null && now && r.endMonth
+          ? [
+              {
+                id: r.id,
+                from: now.month,
+                until: r.endMonth,
+                limit: r.packClasses,
+              },
+            ]
+          : [];
+      });
+      const packUses = packs.length
+        ? await loadClassUses(
+            ctx.db,
+            { personId: subject.id, accountUserId: subject.accountUserId },
+            earliestKey(
+              packs.map((p) => p.from),
+              today,
+            ),
+            packs.reduce((max, p) => (p.until > max ? p.until : max), today),
+          )
+        : [];
 
       return rows.map((r) => {
         const now = standing.find((m) => m.assignmentId === r.id);
+        const pack = packs.find((p) => p.id === r.id);
         const change = waiting.find((c) => c.sourceAssignmentId === r.id);
         const theirs = recorded.filter((m) => m.assignmentId === r.id);
         const until = now
@@ -943,6 +970,12 @@ export const planHolderProcedures = {
           planArchived: r.archived !== null,
           lowestPeriods: lowestPeriods(r.minPeriods, paid.has(r.id)),
           packClasses: r.packClasses,
+          classes: pack
+            ? {
+                used: classesUsedBetween(packUses, pack.from, pack.until),
+                limit: pack.limit,
+              }
+            : null,
           status: r.status,
           startMonth: r.startMonth,
           endMonth: r.endMonth,
