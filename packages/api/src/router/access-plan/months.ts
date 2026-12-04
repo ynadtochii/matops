@@ -1244,7 +1244,9 @@ export const monthPaymentProcedures = {
           message: "Only the owner can record a payment on another day.",
         });
       }
-      const paidOn = owner ? input.paidOn : undefined;
+      const paidOn =
+        (owner ? input.paidOn : undefined) ??
+        (assignment.packWeeks !== null ? today : undefined);
       const first =
         paidOn === undefined
           ? requireCurrentPeriod(assignment, calendar.timeZone, now)
@@ -1490,7 +1492,8 @@ export const monthPaymentProcedures = {
           ),
         )
         .limit(1);
-      const rolling = calendar.periodMode === "rolling";
+      const rolling =
+        calendar.periodMode === "rolling" || loaded.packWeeks !== null;
       const startEditable =
         rolling &&
         canMoveClaimStart({

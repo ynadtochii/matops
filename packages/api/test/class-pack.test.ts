@@ -258,7 +258,7 @@ describe("class pack plans (ADR 172)", () => {
       await rejectionCode(
         manager().accessPlan.recordPurchase({ assignmentId, months: 1 }),
       ),
-    ).toBe("PRECONDITION_FAILED");
+    ).toBe("CONFLICT");
   });
 
   it("starts a new pack once the old one has ended", async () => {
@@ -274,6 +274,18 @@ describe("class pack plans (ADR 172)", () => {
       "2026-12-11",
       "2027-01-08",
       false,
+    ]);
+  });
+
+  it("starts a pack a manager records on the day it is paid", async () => {
+    vi.setSystemTime(new Date("2026-12-14T12:00:00Z"));
+    const { assignmentId } = await held(BUYER);
+    await manager().accessPlan.recordPurchase({ assignmentId, months: 1 });
+    const recorded = await held(BUYER);
+    expect([recorded.month, recorded.endMonth, recorded.paid]).toEqual([
+      "2026-12-14",
+      "2027-01-11",
+      true,
     ]);
   });
 });

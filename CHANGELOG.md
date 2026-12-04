@@ -2,6 +2,7 @@
 
 ## Unreleased: first release, one academy
 
+- A class pack now starts on the day it is paid in every path: a manager's Record payment and a confirmed claim in Calendar months mode no longer keep the day it was chosen (ADR 172 addendum). No migration.
 - Pack class count (ADR 172 addendum, spec S9, O7). Each class booked or marked present uses one class from the member's pack, and a cancelled booking gives it back. Booking and the desk check-in say "Your pack is used up." or "Your pack has ended."; staff roster marks are never blocked. Students and staff see "6 of 10 classes left". No migration.
 - Class pack plans (ADR 172, spec S9, O7). The owner adds a Class pack plan in Plans: a number of classes, valid for N weeks from the day it is paid, one price. Students choose and pay it like a membership in one payment, and book until its last day once staff confirm it; after that, booking says when the pack ended and they choose again. Staff record it with Record payment. Counting classes used comes next. Migration `0029_class_packs` adds `access_plan.kind`, `pack_classes` and `pack_weeks` and allows `access_assignment.period_weeks` up to 52.
 - Class limit per period (ADR 171, spec S9, O7). The owner sets an optional number of classes per period on a plan in Plans. At the limit, self-booking and the desk check-in are refused with "8 of 8 classes used this period."; staff roster marks are never blocked. Students see the classes used on their membership. Migration `0028_class_limit` adds `access_plan.classes_per_period`.

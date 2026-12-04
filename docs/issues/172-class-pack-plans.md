@@ -54,3 +54,11 @@ No migration.
 
 - A used-up pack still runs until its end date, so the student cannot choose a new plan before then. Staff end it first and give a new one.
 - Packs for visitors, refunds and moving classes between packs.
+
+## Addendum, 2026-12-04: a pack always starts on the paid day
+
+Decision 4 left two paths where a pack kept the day it was chosen instead of the day it was paid. Both now start it on the paid day.
+
+1. **Record payment by a manager.** A manager cannot send a Paid on day, so `recordPurchase` used the running period and kept the old start. For a pack it now places the payment on today through `placeRecordedMonths`, the same path as the owner's Paid on day. A pack whose window had already passed can now be recorded too. A second Record on a paid pack is refused with `pack_paid` (CONFLICT).
+2. **Confirm a claim in Calendar months mode.** `confirmClaim` moved the start only in rolling mode. A pack does not follow the 1st of the month, so it now moves in both modes. The "Not done" line about Calendar months no longer applies.
+3. **Class counts are per academy.** As in ADR 171, the pack count reads class rows under RLS for one academy. A pack that covers more than one academy counts each academy on its own. The first release has one academy per gym.
