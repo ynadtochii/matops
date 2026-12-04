@@ -20,6 +20,7 @@ export * from "./attendance";
 export * from "./booking";
 export * from "./calendar";
 export * from "./checkin";
+export * from "./class-limit";
 export * from "./class-edit";
 export * from "./coach";
 export * from "./contact";

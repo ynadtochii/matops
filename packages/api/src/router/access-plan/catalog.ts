@@ -38,6 +38,7 @@ import {
   CreateAccessPlanSchema,
   SetAccessPlanCoverageSchema,
   SetAccessPlanPriceSchema,
+  SetPlanClassLimitSchema,
   SetPlanDiscountSchema,
   SetPlanMethodSchema,
   SetPlanMinPeriodsSchema,
@@ -308,6 +309,7 @@ export const planCatalogProcedures = {
         staffOnly: p.staffOnly,
         discount: planRule(p),
         minPeriods: p.minPeriods,
+        classesPerPeriod: p.classesPerPeriod,
         periodWeeks: periodMode === "rolling" ? periodWeeks : null,
         methodsOff: methodsOff
           .filter((o) => o.planId === p.id)
@@ -546,6 +548,17 @@ export const planCatalogProcedures = {
       await ctx.db
         .update(accessPlan)
         .set({ minPeriods: input.minPeriods })
+        .where(eq(accessPlan.id, input.planId));
+      return { ok: true as const };
+    }),
+
+  setClassLimit: organizationOwnerProcedure
+    .input(SetPlanClassLimitSchema)
+    .mutation(async ({ ctx, input }) => {
+      await loadPlan(ctx.db, input.planId);
+      await ctx.db
+        .update(accessPlan)
+        .set({ classesPerPeriod: input.classesPerPeriod })
         .where(eq(accessPlan.id, input.planId));
       return { ok: true as const };
     }),

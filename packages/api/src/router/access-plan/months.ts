@@ -43,6 +43,7 @@ import {
   claimStartDay,
   claimStartMin,
   claimStartProblem,
+  classAllowance,
   currentPeriod,
   earliestKey,
   formatDay,
@@ -64,6 +65,7 @@ import {
   paymentDay,
   paymentDayLabel,
   paymentReference,
+  periodBoundary,
   periodLabel,
   periodLastDay,
   periodOf,
@@ -91,6 +93,7 @@ import {
 } from "@matops/validators";
 
 import type { MonthStatus } from "../../month-write";
+import { loadClassUses } from "../../class-limit";
 import { staffOf } from "../../members";
 import {
   assignmentAppliesInMonth,
@@ -1828,6 +1831,7 @@ export const monthPaymentProcedures = {
             discountPercent: accessPlan.discountPercent,
             discountMonthMinor: accessPlan.discountMonthMinor,
             minPeriods: accessPlan.minPeriods,
+            classesPerPeriod: accessPlan.classesPerPeriod,
           })
           .from(accessPlan)
           .where(inArray(accessPlan.id, planIds))
@@ -1948,6 +1952,38 @@ export const monthPaymentProcedures = {
               ),
             )
         : [];
+    const limitOf = (m: (typeof memberships)[number]) =>
+      rules.find((r) => r.id === m.planId)?.classesPerPeriod ?? null;
+    const limited = paymentsOn
+      ? memberships.filter((m) => limitOf(m) !== null)
+      : [];
+    const classUses = limited.length
+      ? await loadClassUses(
+          ctx.db,
+          {
+            personId: ctx.membership.personId,
+            accountUserId: ctx.session.user.id,
+          },
+          earliestKey(
+            limited.map((m) => m.month),
+            today,
+          ),
+          limited
+            .map((m) => periodBoundary(m.month, m))
+            .reduce((max, end) => (end > max ? end : max), today),
+        )
+      : [];
+    const classesOf = (m: (typeof memberships)[number]) => {
+      const limit = limitOf(m);
+      if (!paymentsOn || limit === null) return null;
+      const { used } = classAllowance({
+        limit,
+        from: m.month,
+        until: periodBoundary(m.month, m),
+        uses: classUses,
+      });
+      return { used, limit };
+    };
     const choosable =
       paymentsOn && activeStudent && covering.length === 0
         ? (await loadChoosablePlans(ctx.db, ctx.entity.id)).length
@@ -1988,6 +2024,7 @@ export const monthPaymentProcedures = {
         return {
           ...m,
           ...upfrontOf(m),
+          classes: classesOf(m),
           paymentDayLabel: paymentDayLabel(paymentDay(m)),
           warning: ctx.entity.membershipEnforcedAt ? m.warning : null,
           reference: paymentReference(ctx.session.user.name, m.assignmentId),

@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 
 import {
   isValidTimeZone,
+  MAX_CLASSES_PER_PERIOD,
   MAX_DISCOUNT_PERCENT,
   MAX_PAYMENT_METHODS,
   MAX_PERIOD_WEEKS,
@@ -327,6 +328,16 @@ export const ReorderPaymentMethodsSchema = z.object({
 export const SetPlanMinPeriodsSchema = z.object({
   planId: z.uuid(),
   minPeriods: MinPeriodsSchema,
+});
+
+export const SetPlanClassLimitSchema = z.object({
+  planId: z.uuid(),
+  classesPerPeriod: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_CLASSES_PER_PERIOD)
+    .nullable(),
 });
 
 export const SetPlanStaffOnlySchema = z.object({

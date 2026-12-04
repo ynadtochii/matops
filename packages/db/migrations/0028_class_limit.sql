@@ -1,0 +1,2 @@
+ALTER TABLE "access_plan" ADD COLUMN "classes_per_period" smallint;--> statement-breakpoint
+ALTER TABLE "access_plan" ADD CONSTRAINT "access_plan_classes_per_period" CHECK (classes_per_period is null or classes_per_period between 1 and 999);

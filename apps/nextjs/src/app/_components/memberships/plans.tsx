@@ -8,9 +8,11 @@ import { ArrowRight, Check, Ellipsis, Plus, Users } from "lucide-react";
 import type { RouterOutputs } from "@matops/api";
 import type { UpfrontRule } from "@matops/domain";
 import {
+  classLimitLabel,
   discountProblem,
   formatMoney,
   formatMonth,
+  MAX_CLASSES_PER_PERIOD,
   MAX_UPFRONT_MONTHS,
   minimumPeriodsLabel,
   nextMonth,
@@ -428,6 +430,21 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
               </dd>
             </>
           )}
+
+          <dt className="text-muted-foreground">
+            {owner ? (
+              <label htmlFor={`plan-classes-${plan.id}`}>Classes</label>
+            ) : (
+              "Classes"
+            )}
+          </dt>
+          <dd>
+            {owner ? (
+              <ClassLimitField key={plan.classesPerPeriod} plan={plan} />
+            ) : (
+              classLimitLabel(plan.classesPerPeriod, plan.periodWeeks)
+            )}
+          </dd>
         </dl>
       )}
 
@@ -435,6 +452,67 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
         <p className="text-warning text-sm">
           Students can&apos;t choose this plan until it has a way to pay.
         </p>
+      )}
+    </div>
+  );
+}
+
+function ClassLimitField({ plan }: { plan: Plan }) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(
+    plan.classesPerPeriod === null ? "" : String(plan.classesPerPeriod),
+  );
+  const save = useMutation(
+    trpc.accessPlan.setClassLimit.mutationOptions({
+      onSuccess: () =>
+        queryClient.invalidateQueries(trpc.accessPlan.list.pathFilter()),
+      onError: (e) => toast.error(e.message || "Couldn't save that."),
+    }),
+  );
+  const parsed = value.trim() === "" ? null : Number(value);
+  const valid =
+    parsed === null ||
+    (Number.isInteger(parsed) &&
+      parsed >= 1 &&
+      parsed <= MAX_CLASSES_PER_PERIOD);
+  const commit = () => {
+    if (!valid || parsed === plan.classesPerPeriod) return;
+    save.mutate({ planId: plan.id, classesPerPeriod: parsed });
+  };
+  const errorId = `plan-classes-${plan.id}-error`;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <Input
+          id={`plan-classes-${plan.id}`}
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={MAX_CLASSES_PER_PERIOD}
+          step={1}
+          placeholder="No limit"
+          className="w-28"
+          value={value}
+          disabled={save.isPending}
+          aria-invalid={!valid}
+          aria-describedby={valid ? undefined : errorId}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+          }}
+        />
+        <span className="text-muted-foreground">
+          per {periodNoun(plan.periodWeeks)}
+        </span>
+      </div>
+      {!valid && (
+        <FieldError id={errorId}>
+          Enter a whole number from 1 to {MAX_CLASSES_PER_PERIOD}, or leave it
+          empty for no limit.
+        </FieldError>
       )}
     </div>
   );
