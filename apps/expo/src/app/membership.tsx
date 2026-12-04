@@ -15,6 +15,7 @@ import {
   formatDay,
   formatMoney,
   minimumPeriodsLabel,
+  packLabel,
   paymentMethodUsesReference,
   paysLabel,
   periodsLabel,
@@ -165,6 +166,9 @@ export default function MembershipScreen() {
     const classes = mine.data.memberships.find(
       (m) => m.status === "active" && m.classes,
     )?.classes;
+    const packUntil = mine.data.memberships.find(
+      (m) => m.status === "active" && m.packClasses !== null && m.validUntil,
+    )?.validUntil;
     if (!banner && settled && extending) {
       body = (
         <PayStep
@@ -192,7 +196,9 @@ export default function MembershipScreen() {
                     `Next payment due ${formatDay(settled.nextPaymentOn)}.`,
                     `You pay ${paysLabel(settled.paymentDayLabel, settled.periodWeeks)}.`,
                   ]
-                : ["Your membership is up to date."]),
+                : packUntil
+                  ? [`Your class pack is valid until ${formatDay(packUntil)}.`]
+                  : ["Your membership is up to date."]),
               classes ? classesUsedText(classes) : null,
             ]
               .filter(Boolean)
@@ -312,11 +318,16 @@ function PlanPicker({
               </Txt>
               {plan.amount ? (
                 <Txt size={17} tabular>
-                  {`${formatMoney(plan.amount.priceMinor, plan.amount.currency)} ${perPeriodLabel(periodWeeks)}`}
+                  {`${formatMoney(plan.amount.priceMinor, plan.amount.currency)} ${plan.pack ? "once" : perPeriodLabel(periodWeeks)}`}
                 </Txt>
               ) : null}
             </View>
             {plan.description ? <Muted>{plan.description}</Muted> : null}
+            {plan.pack ? (
+              <Txt size={14}>
+                {`${packLabel(plan.pack.classes, plan.pack.weeks)} from the day you pay`}
+              </Txt>
+            ) : null}
             {plan.minPeriods > 1 ? (
               <Txt size={14}>
                 {`${minimumPeriodsLabel(plan.minPeriods, periodWeeks)} on the first payment`}

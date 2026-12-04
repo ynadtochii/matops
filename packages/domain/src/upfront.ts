@@ -174,7 +174,8 @@ export type RecordStartProblem =
   | "before_change"
   | "confirmed_before"
   | "paid_ahead"
-  | "payment_declined";
+  | "payment_declined"
+  | "pack_paid";
 
 export type RecordStart =
   | { problem: RecordStartProblem }
@@ -195,11 +196,21 @@ export function recordStart(input: {
   taken: ReadonlySet<MonthKey>;
   anyConfirmed: boolean;
   declined: boolean;
+  pack?: boolean;
 }): RecordStart {
   const { paidOn, schedule, taken } = input;
   const dateProblem = paidOnProblem(paidOn, input.today);
   if (dateProblem) return { problem: dateProblem };
   if (input.status !== "active") return { problem: "inactive" };
+  if (input.pack) {
+    if (taken.size > 0) return { problem: "pack_paid" };
+    if (input.declined) return { problem: "payment_declined" };
+    return {
+      problem: null,
+      first: paidOn,
+      move: paidOn === schedule.startMonth ? "none" : "start",
+    };
+  }
   if (schedule.endMonth !== null) return { problem: "ended" };
   if (
     schedule.periodAnchorFrom !== null &&

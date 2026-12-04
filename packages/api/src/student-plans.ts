@@ -23,6 +23,8 @@ export async function loadChoosablePlans(db: TenantTx, entityId: string) {
       discountPercent: accessPlan.discountPercent,
       discountMonthMinor: accessPlan.discountMonthMinor,
       minPeriods: accessPlan.minPeriods,
+      packClasses: accessPlan.packClasses,
+      packWeeks: accessPlan.packWeeks,
     })
     .from(accessPlan);
   const coverage = await db
@@ -59,7 +61,7 @@ export async function loadChoosablePlans(db: TenantTx, entityId: string) {
       amount: current
         ? { priceMinor: current.priceMinor, currency: current.currency }
         : null,
-      cardLink: Boolean(current?.paymentLinkUrl),
+      cardLink: p.packClasses === null && Boolean(current?.paymentLinkUrl),
       waysToPay: methods.filter((m) => !m.offPlanIds.includes(p.id)).length,
     };
   });
@@ -73,6 +75,10 @@ export async function loadChoosablePlans(db: TenantTx, entityId: string) {
       cardLink: p.cardLink,
       discount: plan ? planRule(plan) : null,
       minPeriods: plan?.minPeriods ?? 1,
+      pack:
+        plan?.packClasses != null && plan.packWeeks != null
+          ? { classes: plan.packClasses, weeks: plan.packWeeks }
+          : null,
     };
   });
 }

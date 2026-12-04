@@ -9,7 +9,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-import type { PaymentMethodKind, PeriodMode } from "@matops/domain";
+import type { PaymentMethodKind, PeriodMode, PlanKind } from "@matops/domain";
 
 import { organization, user } from "./auth-schema";
 import { entity } from "./entity-schema";
@@ -61,6 +61,9 @@ export const accessPlan = pgTable(
     discountMonthMinor: t.integer(),
     minPeriods: t.smallint().notNull().default(1),
     classesPerPeriod: t.smallint(),
+    kind: t.text().$type<PlanKind>().notNull().default("period"),
+    packClasses: t.smallint(),
+    packWeeks: t.smallint(),
     createdAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: t
       .timestamp({ withTimezone: true })
@@ -89,6 +92,10 @@ export const accessPlan = pgTable(
     check(
       "access_plan_classes_per_period",
       sql`classes_per_period is null or classes_per_period between 1 and 999`,
+    ),
+    check(
+      "access_plan_kind_shape",
+      sql`(kind = 'period' and pack_classes is null and pack_weeks is null) or (kind = 'pack' and pack_classes between 1 and 999 and pack_weeks between 1 and 52 and discount_from_months is null and min_periods = 1 and classes_per_period is null)`,
     ),
   ],
 );
@@ -271,7 +278,7 @@ export const accessAssignment = pgTable(
     ),
     check(
       "access_assignment_period_weeks",
-      sql`period_weeks is null or (period_weeks >= 1 and period_weeks <= 8)`,
+      sql`period_weeks is null or (period_weeks >= 1 and period_weeks <= 52)`,
     ),
     check(
       "access_assignment_period_ordered",

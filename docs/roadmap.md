@@ -193,6 +193,7 @@ Status: **built, not clicked through and the suites not run here**. Static gates
 | Rolling periods by month or every N weeks, saved on each membership, week wording (ADR 168, S9, O7); `0026_period_weeks` not applied yet | done | done | done | done | done | todo |
 | Payments live on Students: payment line, filters and summary on Members, Payments to check on Requests, Memberships becomes Plans (ADR 169, O1, O4, O7); no migration | n/a | done | done | n/a | done | n/a |
 | Minimum periods on a plan: First payment row, picker and Record months start at the minimum, server refuses a first payment below it (ADR 170, S9, O7); `0027_min_periods` not applied yet | done | done | done | done | done | todo |
+| Class pack plans: Type on New plan, one payment from the day it is paid, admits until its end date, new pack after it ends (ADR 172, S9, O7); `0029_class_packs` not applied yet | done | done | done | done | done | todo |
 | Class limit per period: Classes row on a plan, booking and desk check-in refused at the limit, students see the count (ADR 171, S9, O7); `0028_class_limit` not applied yet | done | done | done | done | done | todo |
 | People list: columns at 200 rows         | n/a (removed, ADR 142) | n/a | done | n/a | n/a | n/a |
 | Person: the actions ranked               | n/a (removed, ADR 142) | n/a | done | n/a | n/a | n/a |

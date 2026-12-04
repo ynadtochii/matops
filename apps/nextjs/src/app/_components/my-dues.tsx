@@ -110,16 +110,18 @@ function MembershipSettled() {
                       : "No payment is due for this period."
                     : "This membership is inactive. Contact your gym for help."}
               </p>
-              {membership.status === "active" && membership.paymentRequired && (
-                <p className="text-muted-foreground mt-1 text-xs">
-                  You pay{" "}
-                  {paysLabel(
-                    membership.paymentDayLabel,
-                    membership.periodWeeks,
-                  )}
-                  . Next payment due {formatDay(membership.nextPaymentOn)}.
-                </p>
-              )}
+              {membership.status === "active" &&
+                membership.paymentRequired &&
+                membership.packClasses === null && (
+                  <p className="text-muted-foreground mt-1 text-xs">
+                    You pay{" "}
+                    {paysLabel(
+                      membership.paymentDayLabel,
+                      membership.periodWeeks,
+                    )}
+                    . Next payment due {formatDay(membership.nextPaymentOn)}.
+                  </p>
+                )}
               {membership.status === "active" && membership.classes && (
                 <p className="text-muted-foreground mt-1 text-xs tabular-nums">
                   {classesUsedText(membership.classes)}

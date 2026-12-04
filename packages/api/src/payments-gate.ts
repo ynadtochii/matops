@@ -4,6 +4,7 @@ import {
   accessReason,
   isActiveMember,
   isStaff,
+  packEndedReason,
 } from "@matops/domain";
 
 import { classLimitMessage } from "./class-limit";
@@ -86,6 +87,9 @@ export async function bookingGate(
     : {
         locked: true,
         provisional: false,
-        message: accessReason(verdict, input.entity.name),
+        message:
+          verdict === "not-covered" && seen.packEndedOn
+            ? packEndedReason(seen.packEndedOn)
+            : accessReason(verdict, input.entity.name),
       };
 }

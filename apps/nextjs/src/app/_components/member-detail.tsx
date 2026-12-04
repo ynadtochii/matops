@@ -13,6 +13,7 @@ import {
   formatMoney,
   formatRank,
   isStaffRole,
+  packLabel,
   perPeriodLabel,
   RANK_SYSTEMS,
   rankDisciplines,
@@ -350,7 +351,9 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
   }
 
   const offerable = (plans.data ?? []).filter(
-    (p) => !p.archived && !held.data.some((h) => h.planId === p.id),
+    (p) =>
+      !p.archived &&
+      !held.data.some((h) => h.planId === p.id && (!p.pack || h.appliesNow)),
   );
   return (
     <div className="flex flex-col gap-4">
@@ -394,15 +397,23 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     Valid until {formatDay(h.validUntil)}
                   </span>
                 )}
-                {h.status === "active" && h.nextPaymentLabel && (
+                {h.packClasses !== null && (
                   <span className="text-muted-foreground text-xs">
-                    Pays{" "}
-                    {h.periodWeeks
-                      ? everyLabel(h.periodWeeks)
-                      : `on ${h.paymentDayLabel}`}{" "}
-                    · next payment {h.nextPaymentLabel}
+                    Class pack of {h.packClasses}{" "}
+                    {h.packClasses === 1 ? "class" : "classes"}
                   </span>
                 )}
+                {h.status === "active" &&
+                  h.nextPaymentLabel &&
+                  h.packClasses === null && (
+                    <span className="text-muted-foreground text-xs">
+                      Pays{" "}
+                      {h.periodWeeks
+                        ? everyLabel(h.periodWeeks)
+                        : `on ${h.paymentDayLabel}`}{" "}
+                      · next payment {h.nextPaymentLabel}
+                    </span>
+                  )}
                 {h.status === "active" &&
                   h.month &&
                   h.paymentRequired &&
@@ -443,7 +454,11 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                     variant="outline"
                     onClick={() => setRecording(h.id)}
                   >
-                    {h.periodWeeks ? "Record periods" : "Record months"}
+                    {h.packClasses !== null
+                      ? "Record payment"
+                      : h.periodWeeks
+                        ? "Record periods"
+                        : "Record months"}
                   </Button>
                 )}
                 {isGymOwner &&
@@ -579,7 +594,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
             {offerable.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.priceMinor !== null && p.currency
-                  ? `${p.name} · ${formatMoney(p.priceMinor, p.currency)} ${perPeriodLabel(p.periodWeeks)}`
+                  ? `${p.name} · ${formatMoney(p.priceMinor, p.currency)} ${p.pack ? `for ${packLabel(p.pack.classes, p.pack.weeks)}` : perPeriodLabel(p.periodWeeks)}`
                   : `${p.name} · no price yet`}
               </option>
             ))}
