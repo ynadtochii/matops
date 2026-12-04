@@ -122,6 +122,7 @@ export const bookingRouter = {
         membership: ctx.membership,
         accountUserId: ctx.session.user.id,
         sessionAt: cls.startsAt,
+        classId: input.classId,
       });
       if (gate.locked) {
         throw new TRPCError({

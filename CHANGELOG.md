@@ -2,6 +2,7 @@
 
 ## Unreleased: first release, one academy
 
+- Class limit per period (ADR 171, spec S9, O7). The owner sets an optional number of classes per period on a plan in Plans. At the limit, self-booking and the desk check-in are refused with "8 of 8 classes used this period."; staff roster marks are never blocked. Students see the classes used on their membership. Migration `0028_class_limit` adds `access_plan.classes_per_period`.
 - Minimum periods on a plan (ADR 170, spec S9, O7). The owner sets a First payment minimum from 1 to 12 periods on a plan in Plans. The first payment of a new membership must cover at least that many periods; renewals can be 1 period. The student picker and Record months start at the minimum, and the plan shows "Minimum 3 months". Migration `0027_min_periods` adds `access_plan.min_periods`.
 - Students with no membership leave Requests (ADR 169 addendum, spec O4). They are not requests, so Payments to check, the Requests count and the Students badge no longer include them. Members lists them under the No membership filter.
 - Payments live on Students (ADR 169, spec O4, O7). Owners and managers see each member's plan and valid until or unpaid since on Members, with filters All, Unpaid, Due soon and To check and a period summary, and Payments to check under Requests. The Memberships page keeps Plans and Setup and the sidebar calls it Plans. Instructors get no payment data from the server. No migration.

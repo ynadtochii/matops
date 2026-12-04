@@ -54,6 +54,7 @@ export async function checkInMember(
     membership: input.membership,
     accountUserId: me,
     sessionAt: cls.startsAt,
+    classId: input.classId,
   });
   if (gate.locked) {
     throw new TRPCError({

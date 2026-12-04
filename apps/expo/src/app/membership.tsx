@@ -9,6 +9,7 @@ import { TRPCClientError } from "@trpc/client";
 import type { RouterOutputs } from "@matops/api";
 import type { Money } from "@matops/domain";
 import {
+  classesUsedText,
   FILE_RULES,
   fitWithin,
   formatDay,
@@ -161,6 +162,9 @@ export default function MembershipScreen() {
     const settled = mine.data.memberships.find(
       (m) => m.status === "active" && m.paymentRequired && m.upfront,
     );
+    const classes = mine.data.memberships.find(
+      (m) => m.status === "active" && m.classes,
+    )?.classes;
     if (!banner && settled && extending) {
       body = (
         <PayStep
@@ -176,8 +180,8 @@ export default function MembershipScreen() {
         <Stack gap={16}>
           <EmptyState
             title="Nothing to pay right now."
-            body={
-              settled
+            body={[
+              ...(settled
                 ? [
                     settled.paidOn
                       ? `Paid on ${formatDay(settled.paidOn)}.`
@@ -188,10 +192,11 @@ export default function MembershipScreen() {
                     `Next payment due ${formatDay(settled.nextPaymentOn)}.`,
                     `You pay ${paysLabel(settled.paymentDayLabel, settled.periodWeeks)}.`,
                   ]
-                    .filter(Boolean)
-                    .join(" ")
-                : "Your membership is up to date."
-            }
+                : ["Your membership is up to date."]),
+              classes ? classesUsedText(classes) : null,
+            ]
+              .filter(Boolean)
+              .join(" ")}
           />
           {settled ? (
             <Button

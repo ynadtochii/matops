@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   CreateAccessPlanSchema,
   SetAccessPlanPriceSchema,
+  SetPlanClassLimitSchema,
   SetPlanMinPeriodsSchema,
 } from "../src/access-plan";
 
@@ -124,5 +125,25 @@ describe("minimum periods", () => {
     expect(
       CreateAccessPlanSchema.safeParse({ ...base, minPeriods: 3 }).success,
     ).toBe(true);
+  });
+});
+
+describe("classes per period", () => {
+  const planId = "4b0e6c1e-8d63-4b8a-9a3a-1f2d3c4b5a69";
+
+  it("accepts a whole number from 1, or null for no limit", () => {
+    for (const classesPerPeriod of [1, 8, 999, null]) {
+      expect(
+        SetPlanClassLimitSchema.safeParse({ planId, classesPerPeriod }).success,
+      ).toBe(true);
+    }
+  });
+
+  it("refuses 0, a fraction and too many", () => {
+    for (const classesPerPeriod of [0, 2.5, 1000]) {
+      expect(
+        SetPlanClassLimitSchema.safeParse({ planId, classesPerPeriod }).success,
+      ).toBe(false);
+    }
   });
 });
