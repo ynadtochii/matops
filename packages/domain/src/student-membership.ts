@@ -1,5 +1,7 @@
 import type { Money } from "./plan-price";
+import { keepUntilBinds } from "./membership-access";
 import { formatDeadline } from "./membership-month";
+import { formatDay } from "./membership-period";
 
 export interface PlanOffer {
   id: string;
@@ -9,11 +11,75 @@ export interface PlanOffer {
   amount: Money | null;
   cardLink: boolean;
   waysToPay: number;
+  onSaleFrom: string | null;
+  onSaleUntil: string | null;
+}
+
+export interface SaleDates {
+  onSaleFrom: string | null;
+  onSaleUntil: string | null;
+}
+
+export type SaleState = "upcoming" | "on" | "ended";
+
+export function saleState(sale: SaleDates, today: string): SaleState {
+  if (sale.onSaleFrom !== null && today < sale.onSaleFrom) return "upcoming";
+  if (sale.onSaleUntil !== null && today > sale.onSaleUntil) return "ended";
+  return "on";
+}
+
+export function saleDatesLabel(sale: SaleDates): string {
+  const from = sale.onSaleFrom && formatDay(sale.onSaleFrom);
+  const until = sale.onSaleUntil && formatDay(sale.onSaleUntil);
+  if (from && until) return `From ${from} until ${until}`;
+  if (from) return `From ${from}`;
+  if (until) return `Until ${until}`;
+  return "No dates";
+}
+
+export interface PlanDates extends SaleDates {
+  membersKeepUntil: string | null;
+}
+
+export function periodPayable(
+  plan: PlanDates,
+  input: { startsOn: string; periodStart: string; today: string },
+): boolean {
+  if (!keepUntilBinds(plan.membersKeepUntil, input.startsOn)) return true;
+  if (saleState(plan, input.today) === "on") return true;
+  return input.periodStart <= plan.membersKeepUntil;
+}
+
+export function keepUntilNotice(planName: string, until: string): string {
+  return `Your plan, ${planName}, ends on ${formatDay(until)}. After that, choose a new plan.`;
+}
+
+export function keepUntilRefusal(until: string): string {
+  return `This plan ends on ${formatDay(until)}. A payment can only cover periods that start by then.`;
+}
+
+export function keepUntilBookingReason(
+  until: string,
+  periodPayable: boolean,
+): string {
+  return periodPayable
+    ? `Your plan ends on ${formatDay(until)}. Pay for the period of this class to book it.`
+    : `Your plan ends on ${formatDay(until)}. You can book classes up to that day.`;
+}
+
+export function keepUntilDateProblem(
+  sale: SaleDates,
+  until: string | null,
+): string | null {
+  if (until === null || sale.onSaleUntil === null) return null;
+  return until < sale.onSaleUntil
+    ? "Members keep it until cannot be before the last day on sale."
+    : null;
 }
 
 export function choosablePlans<T extends PlanOffer>(
   plans: readonly T[],
-  input: { entityId: string },
+  input: { entityId: string; today: string },
 ): T[] {
   return plans
     .filter(
@@ -23,7 +89,8 @@ export function choosablePlans<T extends PlanOffer>(
         p.entityIds.includes(input.entityId) &&
         p.amount !== null &&
         p.amount.priceMinor > 0 &&
-        (p.cardLink || p.waysToPay > 0),
+        (p.cardLink || p.waysToPay > 0) &&
+        saleState(p, input.today) === "on",
     )
     .sort(
       (a, b) =>
@@ -42,6 +109,7 @@ export interface BannerMembership {
   held: boolean;
   awaitingStaff: boolean;
   firstMonth: boolean;
+  ended?: boolean;
   deadline: Date;
 }
 
@@ -76,7 +144,7 @@ export function membershipBanner(input: {
 }): MembershipBanner | null {
   if (!input.paymentsOn || !input.activeStudent) return null;
   const covering = input.memberships.filter(
-    (m) => m.status === "active" && m.covers,
+    (m) => m.status === "active" && m.covers && m.ended !== true,
   );
   if (covering.length === 0) {
     const paused = suspendedMembership(input.memberships);

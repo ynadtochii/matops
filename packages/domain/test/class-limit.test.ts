@@ -7,6 +7,7 @@ import {
   classesUsedBetween,
   classesUsedText,
   classLimitLabel,
+  packClassesUsed,
 } from "../src/class-limit";
 
 function use(over: Partial<ClassUse> & { classId: string }): ClassUse {
@@ -156,5 +157,51 @@ describe("labels", () => {
     expect(classLimitLabel(null)).toBe("No limit");
     expect(classLimitLabel(1)).toBe("1 class per month");
     expect(classLimitLabel(8, 4)).toBe("8 classes per period");
+  });
+});
+
+describe("packClassesUsed", () => {
+  const old = { id: "old", from: "2026-11-14", until: "2026-12-12", limit: 2 };
+  const next = {
+    id: "next",
+    from: "2026-11-15",
+    until: "2026-12-13",
+    limit: 2,
+  };
+
+  it("counts a class against one pack only, the first bought with room", () => {
+    const uses = [
+      use({ classId: "a", day: "2026-11-16" }),
+      use({ classId: "b", day: "2026-11-17" }),
+      use({ classId: "c", day: "2026-11-18" }),
+    ];
+    expect(packClassesUsed([old, next], uses)).toEqual(
+      new Map([
+        ["old", 2],
+        ["next", 1],
+      ]),
+    );
+  });
+
+  it("keeps a class no pack has room for on the first pack that holds it", () => {
+    const uses = [
+      use({ classId: "a", day: "2026-11-16" }),
+      use({ classId: "b", day: "2026-11-17" }),
+      use({ classId: "c", day: "2026-11-18" }),
+    ];
+    expect(packClassesUsed([old], uses)).toEqual(new Map([["old", 3]]));
+  });
+
+  it("skips cancelled bookings and days outside every pack", () => {
+    const uses = [
+      use({ classId: "a", day: "2026-11-16", bookingStatus: "cancelled" }),
+      use({ classId: "b", day: "2026-12-12" }),
+    ];
+    expect(packClassesUsed([old, next], uses)).toEqual(
+      new Map([
+        ["old", 0],
+        ["next", 1],
+      ]),
+    );
   });
 });

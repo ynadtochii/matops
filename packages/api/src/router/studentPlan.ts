@@ -14,10 +14,12 @@ import {
   canSwapChosenPlan,
   isStaff,
   localDateISO,
+  membershipEnded,
   suspendedMembership,
 } from "@matops/domain";
 import { ChoosePlanSchema } from "@matops/validators";
 
+import { packClassCounts } from "../class-limit";
 import { staffOf } from "../members";
 import {
   enabledPaymentMethods,
@@ -72,7 +74,7 @@ export const studentPlanRouter = {
       if (!plan) {
         throw new TRPCError({
           code: "NOT_FOUND",
-          message: "That plan is not available any more. Pick another one.",
+          message: "That plan is not on offer today. Pick another one.",
         });
       }
 
@@ -94,7 +96,27 @@ export const studentPlanRouter = {
             "Your membership is paused. Ask your gym to restore or change it.",
         });
       }
-      const current = covering.filter((m) => m.status === "active" && m.covers);
+      const covered = covering.filter((m) => m.status === "active" && m.covers);
+      const packs = await packClassCounts(ctx.db, {
+        personId,
+        accountUserId: ctx.session.user.id,
+      });
+      const today = localDateISO(
+        now,
+        (await membershipCalendar(ctx.db)).timeZone,
+      );
+      const isEnded = (m: (typeof covered)[number]) =>
+        membershipEnded({
+          pack: packs.get(m.assignmentId) ?? null,
+          keep: {
+            until: m.membersKeepUntil,
+            startsOn: m.startsOn,
+            day: today,
+            periodPaid: m.paymentStatus !== "unpaid",
+          },
+        });
+      const ended = covered.filter(isEnded).map((m) => m.assignmentId);
+      const current = covered.filter((m) => !isEnded(m));
       const same = current.find((m) => m.planId === plan.id);
       if (same) return { assignmentId: same.assignmentId, created: false };
 
@@ -149,6 +171,12 @@ export const studentPlanRouter = {
           });
         }
       }
+      if (ended.length) {
+        await ctx.db
+          .update(accessAssignment)
+          .set({ status: "cancelled" })
+          .where(inArray(accessAssignment.id, ended));
+      }
       for (const m of current) {
         await ctx.db
           .delete(membershipMonth)
@@ -162,6 +190,7 @@ export const studentPlanRouter = {
         userId: ctx.session.user.id,
         planId: plan.id,
         assigningEntityId: ctx.entity.id,
+        restore: false,
       });
       const assignment = await loadAssignment(ctx.db, done.id);
       const calendar = await membershipCalendar(ctx.db);

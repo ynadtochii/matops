@@ -205,6 +205,7 @@ export default function MembershipScreen() {
                   ? `${packClassesLeftText(limited.classes)}.`
                   : classesUsedText(limited.classes)
                 : null,
+              ...mine.data.memberships.map((m) => m.endNotice),
             ]
               .filter(Boolean)
               .join(" ")}
@@ -428,6 +429,7 @@ function PayStep({
               : (membership.warning?.headline ??
                 "Pay this period to keep booking.")}
           {ahead ? " Pay ahead by cash or bank transfer." : ""}
+          {membership.endNotice ? ` ${membership.endNotice}` : ""}
         </Muted>
       </Stack>
 

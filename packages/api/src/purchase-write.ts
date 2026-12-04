@@ -14,8 +14,12 @@ import {
 import {
   appliesInMonth,
   formatDay,
+  keepUntilRefusal,
+  localDateISO,
   lowestPeriods,
+  nextPeriod,
   periodBoundary,
+  periodPayable,
   periodsFrom,
   periodsLabel,
   priceForMonth,
@@ -25,6 +29,7 @@ import {
 } from "@matops/domain";
 
 import type { loadAssignment, MonthStatus } from "./month-write";
+import { membershipCalendar } from "./membership-status";
 import {
   appendMonthAudit,
   lockMembershipMonth,
@@ -88,9 +93,10 @@ export async function paidAssignmentIds(
 
 export async function requireMinimumPeriods(
   db: TenantTx,
-  assignment: { id: string; planId: string; periodWeeks: number | null },
-  months: number,
+  assignment: Assignment,
+  periodStarts: MonthKey[],
 ) {
+  const months = periodStarts.length;
   const [plan] = await db
     .select({ minPeriods: accessPlan.minPeriods })
     .from(accessPlan)
@@ -99,10 +105,52 @@ export async function requireMinimumPeriods(
   const paid = await paidAssignmentIds(db, [assignment.id]);
   const lowest = lowestPeriods(plan.minPeriods, paid.has(assignment.id));
   if (months >= lowest) return;
+  const last = periodStarts.at(-1);
+  if (
+    last &&
+    (await keepUntilProblem(db, assignment, [nextPeriod(last, assignment)]))
+  ) {
+    return;
+  }
   throw new TRPCError({
     code: "BAD_REQUEST",
     message: `The first payment on this plan covers at least ${periodsLabel(lowest, assignment.periodWeeks)}.`,
   });
+}
+
+export async function keepUntilProblem(
+  db: TenantTx,
+  assignment: { planId: string; startsOn: string },
+  periodStarts: string[],
+): Promise<string | null> {
+  const [plan] = await db
+    .select({
+      onSaleFrom: accessPlan.onSaleFrom,
+      onSaleUntil: accessPlan.onSaleUntil,
+      membersKeepUntil: accessPlan.membersKeepUntil,
+    })
+    .from(accessPlan)
+    .where(eq(accessPlan.id, assignment.planId));
+  if (!plan?.membersKeepUntil) return null;
+  const calendar = await membershipCalendar(db);
+  const today = localDateISO(new Date(), calendar.timeZone);
+  const payable = periodStarts.every((periodStart) =>
+    periodPayable(plan, {
+      startsOn: assignment.startsOn,
+      periodStart,
+      today,
+    }),
+  );
+  return payable ? null : keepUntilRefusal(plan.membersKeepUntil);
+}
+
+export async function requireKeepUntil(
+  db: TenantTx,
+  assignment: { planId: string; startsOn: string },
+  periodStarts: string[],
+) {
+  const problem = await keepUntilProblem(db, assignment, periodStarts);
+  if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
 }
 
 export async function quotePurchase(
@@ -111,7 +159,6 @@ export async function quotePurchase(
   months: number,
   currentMonth: MonthKey,
 ) {
-  await requireMinimumPeriods(db, assignment, months);
   const taken = await takenMonths(db, [assignment.id], currentMonth);
   const firstMonth = upfrontStart(
     currentMonth,
@@ -119,12 +166,14 @@ export async function quotePurchase(
     assignment,
   );
   const covered = periodsFrom(firstMonth, assignment, months);
+  await requireMinimumPeriods(db, assignment, covered);
   if (!covered.every((month) => appliesInMonth(assignment, month))) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "This membership ends before the last of those months.",
     });
   }
+  await requireKeepUntil(db, assignment, covered);
   const [plan] = await db
     .select({
       discountFromMonths: accessPlan.discountFromMonths,

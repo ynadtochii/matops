@@ -43,6 +43,31 @@ export function classesUsedBetween(
   return countedClasses(uses, from, until).size;
 }
 
+export function packClassesUsed(
+  packsInBuyingOrder: readonly {
+    id: string;
+    from: string;
+    until: string;
+    limit: number;
+  }[],
+  uses: readonly ClassUse[],
+): Map<string, number> {
+  const used = new Map(packsInBuyingOrder.map((p) => [p.id, 0]));
+  const dayOf = new Map(uses.map((u) => [u.classId, u.day]));
+  const counted = [...countedClasses(uses, "0000-01-01", "9999-12-31")]
+    .map((classId) => dayOf.get(classId) ?? "")
+    .sort();
+  for (const day of counted) {
+    const holding = packsInBuyingOrder.filter(
+      (p) => day >= p.from && day < p.until,
+    );
+    const pack =
+      holding.find((p) => (used.get(p.id) ?? 0) < p.limit) ?? holding[0];
+    if (pack) used.set(pack.id, (used.get(pack.id) ?? 0) + 1);
+  }
+  return used;
+}
+
 export function classAllowance(input: {
   limit: number | null;
   from: string;

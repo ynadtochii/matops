@@ -36,6 +36,7 @@ export interface ApplicableAssignment {
   held?: boolean;
   awaitingStaff?: boolean;
   paymentRequired?: boolean;
+  ended?: boolean;
   /** The first moment that is too late for that month. */
   deadline: Date;
 }
@@ -64,13 +65,44 @@ export function assignmentAdmits(
   );
 }
 
+export function keepUntilBinds(
+  until: string | null,
+  startsOn: string,
+): until is string {
+  return until !== null && startsOn <= until;
+}
+
+export interface KeepUntil {
+  until: string | null;
+  startsOn: string;
+  day: string;
+  periodPaid: boolean;
+}
+
+export function membershipEnded(input: {
+  pack: { used: number; limit: number } | null;
+  keep: KeepUntil | null;
+}): boolean {
+  if (input.pack !== null && input.pack.used >= input.pack.limit) return true;
+  const keep = input.keep;
+  return (
+    keep !== null &&
+    keepUntilBinds(keep.until, keep.startsOn) &&
+    keep.day > keep.until &&
+    !keep.periodPaid
+  );
+}
+
 /** The active memberships whose plan names this branch. */
 export function coveringAssignments<T extends ApplicableAssignment>(input: {
   entityId: string;
   assignments: T[];
 }): T[] {
   return input.assignments.filter(
-    (a) => a.status === "active" && a.entityIds.includes(input.entityId),
+    (a) =>
+      a.status === "active" &&
+      a.ended !== true &&
+      a.entityIds.includes(input.entityId),
   );
 }
 

@@ -11,7 +11,6 @@ import {
   eventRole,
   gt,
   inArray,
-  isNotNull,
   isNull,
   or,
   recordActivity,
@@ -35,13 +34,13 @@ import {
 import {
   addDays,
   appliesInMonth,
-  classesUsedBetween,
   currentPeriod,
   earliestKey,
   formatDay,
   formatDeadline,
   formatPeriod,
   isStaffRole,
+  keepUntilBinds,
   localDateISO,
   lowestPeriods,
   packEndsOn,
@@ -49,7 +48,6 @@ import {
   paymentDateProblem,
   paymentDay,
   paymentDayLabel,
-  periodBoundary,
   periodLastDay,
   periodOf,
   periodsFrom,
@@ -70,7 +68,7 @@ import {
 } from "@matops/validators";
 
 import type { BookingToReview } from "../../membership-access";
-import { loadClassUses } from "../../class-limit";
+import { packClassCounts } from "../../class-limit";
 import { studentRosterOf } from "../../members";
 import {
   bookingsNeedingReview,
@@ -187,6 +185,7 @@ export async function assignOne(
     assigningEntityId?: string | null;
     startMonth?: string | null;
     startsOn?: string | null;
+    restore?: boolean;
   },
 ) {
   const plan = await loadPlan(ctx.db, input.planId);
@@ -226,8 +225,14 @@ export async function assignOne(
   // rule ADR 128 chose. A period that already ENDED is history and is never
   // reopened (ADR 129), so returning to a plan writes a second period beside
   // the first rather than rewriting it.
+  const pastKeepUntil =
+    plan.membersKeepUntil !== null && today > plan.membersKeepUntil;
   const held = periods.find(
-    (a) => a.planId === plan.id && appliesInMonth(a, startMonth),
+    (a) =>
+      a.planId === plan.id &&
+      appliesInMonth(a, startMonth) &&
+      (input.restore !== false || a.status === "active") &&
+      !(pastKeepUntil && keepUntilBinds(plan.membersKeepUntil, a.startsOn)),
   );
 
   // Archived stops NEW memberships only. Someone who already holds one keeps
@@ -802,53 +807,17 @@ export const planHolderProcedures = {
         ctx.organizationId,
         input.userId,
       );
-      const rows = await ctx.db
-        .select({ id: accessAssignment.id, limit: accessPlan.packClasses })
-        .from(accessAssignment)
-        .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
-        .where(
-          and(
-            eq(accessAssignment.personId, subject.id),
-            isNotNull(accessPlan.packClasses),
-          ),
-        );
-      const none: Record<string, { used: number; limit: number }> = {};
-      if (rows.length === 0) return none;
-      const calendar = await membershipCalendar(ctx.db);
-      const today = localDateISO(new Date(), calendar.timeZone);
       const who = {
         personId: subject.id,
         accountUserId: subject.accountUserId,
       };
+      const counts = await packClassCounts(ctx.db, who);
+      if (counts.size === 0) return {};
       const standing = await membershipStanding(ctx.db, who, new Date());
-      const packs = rows.flatMap((r) => {
-        const now = standing.find((m) => m.assignmentId === r.id);
-        return now && r.limit !== null
-          ? [
-              {
-                id: r.id,
-                from: now.month,
-                until: periodBoundary(now.month, now),
-                limit: r.limit,
-              },
-            ]
-          : [];
-      });
-      if (packs.length === 0) return none;
-      const uses = await loadClassUses(
-        ctx.db,
-        who,
-        earliestKey(
-          packs.map((p) => p.from),
-          today,
-        ),
-        packs.reduce((max, p) => (p.until > max ? p.until : max), today),
-      );
       return Object.fromEntries(
-        packs.map((p) => [
-          p.id,
-          { used: classesUsedBetween(uses, p.from, p.until), limit: p.limit },
-        ]),
+        [...counts].filter(([id]) =>
+          standing.some((m) => m.assignmentId === id),
+        ),
       );
     }),
 
@@ -868,6 +837,7 @@ export const planHolderProcedures = {
           archived: accessPlan.archivedAt,
           minPeriods: accessPlan.minPeriods,
           packClasses: accessPlan.packClasses,
+          membersKeepUntil: accessPlan.membersKeepUntil,
           status: accessAssignment.status,
           startMonth: accessAssignment.startMonth,
           startsOn: accessAssignment.startsOn,
@@ -1005,6 +975,9 @@ export const planHolderProcedures = {
           planArchived: r.archived !== null,
           lowestPeriods: lowestPeriods(r.minPeriods, paid.has(r.id)),
           packClasses: r.packClasses,
+          keepUntilLabel: keepUntilBinds(r.membersKeepUntil, r.startsOn)
+            ? formatDay(r.membersKeepUntil)
+            : null,
           status: r.status,
           startMonth: r.startMonth,
           endMonth: r.endMonth,

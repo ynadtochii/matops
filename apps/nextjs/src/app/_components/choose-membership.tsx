@@ -442,6 +442,7 @@ function PayStep({
                 "Pay this period to keep booking.")}
           {(firstMonth !== membership.month || upfront) &&
             " Pay ahead by cash or bank transfer."}
+          {membership.endNotice && ` ${membership.endNotice}`}
         </p>
       </div>
 

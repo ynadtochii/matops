@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { ApplicableAssignment } from "../src/membership-access";
+import type { ApplicableAssignment, KeepUntil } from "../src/membership-access";
 import {
   accessAdmits,
   accessReason,
   coveringAssignments,
   membershipAccess,
+  membershipEnded,
 } from "../src/membership-access";
 
 const MAT = "e_mat";
@@ -224,5 +225,69 @@ describe("free membership months", () => {
         ],
       }),
     ).toBe("not-covered");
+  });
+});
+
+describe("membershipEnded", () => {
+  it("ends a pack with no classes left", () => {
+    expect(membershipEnded({ pack: { used: 2, limit: 2 }, keep: null })).toBe(
+      true,
+    );
+    expect(membershipEnded({ pack: { used: 3, limit: 2 }, keep: null })).toBe(
+      true,
+    );
+  });
+
+  it("keeps a pack with classes left and any period membership", () => {
+    expect(membershipEnded({ pack: { used: 1, limit: 2 }, keep: null })).toBe(
+      false,
+    );
+    expect(membershipEnded({ pack: null, keep: null })).toBe(false);
+  });
+
+  const keep = (over: Partial<KeepUntil> = {}): KeepUntil => ({
+    until: "2027-02-28",
+    startsOn: "2026-11-03",
+    day: "2027-03-01",
+    periodPaid: false,
+    ...over,
+  });
+
+  it("ends a membership after its plan's keep-until date when today is unpaid", () => {
+    expect(membershipEnded({ pack: null, keep: keep() })).toBe(true);
+  });
+
+  it("keeps it on the last day, while today is paid, or with no date", () => {
+    expect(
+      membershipEnded({ pack: null, keep: keep({ day: "2027-02-28" }) }),
+    ).toBe(false);
+    expect(
+      membershipEnded({ pack: null, keep: keep({ periodPaid: true }) }),
+    ).toBe(false);
+    expect(membershipEnded({ pack: null, keep: keep({ until: null }) })).toBe(
+      false,
+    );
+  });
+
+  it("does not end a membership that started after the date", () => {
+    expect(
+      membershipEnded({
+        pack: null,
+        keep: keep({ startsOn: "2027-03-01", day: "2027-04-01" }),
+      }),
+    ).toBe(false);
+  });
+
+  it("stops an ended membership from covering the branch", () => {
+    const paidPack = holding({ id: "pack", paid: true, ended: true });
+    expect(ask({ assignments: [paidPack] })).toBe("not-covered");
+    expect(
+      ask({
+        assignments: [paidPack, holding({ id: "period", paid: true })],
+      }),
+    ).toBe("ok");
+    expect(
+      coveringAssignments({ entityId: MAT, assignments: [paidPack] }),
+    ).toEqual([]);
   });
 });

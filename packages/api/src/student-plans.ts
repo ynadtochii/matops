@@ -4,14 +4,21 @@ import {
   accessPlanEntity,
   accessPlanPrice,
 } from "@matops/db/schema";
-import { choosablePlans, monthOf, rowForMonth } from "@matops/domain";
+import {
+  choosablePlans,
+  localDateISO,
+  monthOf,
+  rowForMonth,
+} from "@matops/domain";
 
 import { enabledPaymentMethods, membershipCalendar } from "./membership-status";
 import { planRule } from "./purchase-write";
 
 export async function loadChoosablePlans(db: TenantTx, entityId: string) {
   const calendar = await membershipCalendar(db);
-  const month = monthOf(new Date(), calendar.timeZone);
+  const now = new Date();
+  const month = monthOf(now, calendar.timeZone);
+  const today = localDateISO(now, calendar.timeZone);
   const plans = await db
     .select({
       id: accessPlan.id,
@@ -25,6 +32,8 @@ export async function loadChoosablePlans(db: TenantTx, entityId: string) {
       minPeriods: accessPlan.minPeriods,
       packClasses: accessPlan.packClasses,
       packWeeks: accessPlan.packWeeks,
+      onSaleFrom: accessPlan.onSaleFrom,
+      onSaleUntil: accessPlan.onSaleUntil,
     })
     .from(accessPlan);
   const coverage = await db
@@ -63,9 +72,11 @@ export async function loadChoosablePlans(db: TenantTx, entityId: string) {
         : null,
       cardLink: p.packClasses === null && Boolean(current?.paymentLinkUrl),
       waysToPay: methods.filter((m) => !m.offPlanIds.includes(p.id)).length,
+      onSaleFrom: p.onSaleFrom,
+      onSaleUntil: p.onSaleUntil,
     };
   });
-  return choosablePlans(offers, { entityId }).map((p) => {
+  return choosablePlans(offers, { entityId, today }).map((p) => {
     const plan = plans.find((row) => row.id === p.id);
     return {
       id: p.id,

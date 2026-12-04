@@ -54,11 +54,14 @@ import {
   isFreeMembershipMonth,
   isOwner,
   isStaff,
+  keepUntilBinds,
+  keepUntilNotice,
   localDateISO,
   lowestPeriods,
   MAX_UPFRONT_MONTHS,
   membershipBanner,
   membershipBannerText,
+  membershipEnded,
   monthOf,
   packEndsOn,
   paidUntil,
@@ -70,6 +73,7 @@ import {
   periodLabel,
   periodLastDay,
   periodOf,
+  periodPayable,
   periodsFrom,
   periodsOverlap,
   priceForMonth,
@@ -94,7 +98,7 @@ import {
 } from "@matops/validators";
 
 import type { MonthStatus } from "../../month-write";
-import { loadClassUses } from "../../class-limit";
+import { loadClassUses, packClassCounts } from "../../class-limit";
 import { staffOf } from "../../members";
 import {
   assignmentAppliesInMonth,
@@ -121,6 +125,7 @@ import {
   planRule,
   purchaseRows,
   quotePurchase,
+  requireKeepUntil,
   requireMinimumPeriods,
   takenMonths,
   writePurchase,
@@ -746,7 +751,8 @@ export const monthPaymentProcedures = {
         };
       }
       if (input.paid && currentStatus !== "reported") {
-        await requireMinimumPeriods(ctx.db, assignment, 1);
+        await requireMinimumPeriods(ctx.db, assignment, [input.month]);
+        await requireKeepUntil(ctx.db, assignment, [input.month]);
       }
       const evidence = await monthEvidence(ctx.db, assignment, input.month);
       const now = new Date();
@@ -930,7 +936,8 @@ export const monthPaymentProcedures = {
         };
       }
       await requireNoOpenHold(ctx.db, assignment.id);
-      await requireMinimumPeriods(ctx.db, assignment, 1);
+      await requireMinimumPeriods(ctx.db, assignment, [month]);
+      await requireKeepUntil(ctx.db, assignment, [month]);
       const evidence = await monthEvidence(ctx.db, assignment, month);
       if (evidence.priceMinor === 0) {
         return { claimed: false, month, status: "unpaid" as const, version: 0 };
@@ -1857,6 +1864,9 @@ export const monthPaymentProcedures = {
             discountMonthMinor: accessPlan.discountMonthMinor,
             minPeriods: accessPlan.minPeriods,
             classesPerPeriod: accessPlan.classesPerPeriod,
+            onSaleFrom: accessPlan.onSaleFrom,
+            onSaleUntil: accessPlan.onSaleUntil,
+            membersKeepUntil: accessPlan.membersKeepUntil,
           })
           .from(accessPlan)
           .where(inArray(accessPlan.id, planIds))
@@ -1897,29 +1907,41 @@ export const monthPaymentProcedures = {
         firstMonth,
       );
       const plan = rules.find((r) => r.id === m.planId);
+      const periods = periodsFrom(firstMonth, m, MAX_UPFRONT_MONTHS)
+        .filter(
+          (start) =>
+            !plan ||
+            periodPayable(plan, {
+              startsOn: m.startsOn,
+              periodStart: start,
+              today,
+            }),
+        )
+        .map((start) => ({
+          start,
+          lastDayLabel: formatDay(periodLastDay(start, m)),
+        }));
       return {
         paidUntil: until,
         paidUntilLabel: until ? formatDay(periodLastDay(until, m)) : null,
         validUntil: until ? periodLastDay(until, m) : null,
         upfront:
-          amount && m.packClasses === null
+          amount && m.packClasses === null && periods.length > 0
             ? {
                 firstMonth,
                 firstMonthLabel: formatDay(firstMonth),
-                periods: periodsFrom(firstMonth, m, MAX_UPFRONT_MONTHS).map(
-                  (start) => ({
-                    start,
-                    lastDayLabel: formatDay(periodLastDay(start, m)),
-                  }),
-                ),
+                periods,
                 monthlyMinor: amount.priceMinor,
                 currency: amount.currency,
                 rule: plan ? planRule(plan) : null,
-                minMonths: lowestPeriods(
-                  plan?.minPeriods ?? 1,
-                  paid.has(m.assignmentId),
+                minMonths: Math.min(
+                  lowestPeriods(
+                    plan?.minPeriods ?? 1,
+                    paid.has(m.assignmentId),
+                  ),
+                  periods.length,
                 ),
-                maxMonths: MAX_UPFRONT_MONTHS,
+                maxMonths: periods.length,
               }
             : null,
       };
@@ -1983,7 +2005,7 @@ export const monthPaymentProcedures = {
       rules.find((r) => r.id === m.planId)?.classesPerPeriod ??
       null;
     const limited = paymentsOn
-      ? memberships.filter((m) => limitOf(m) !== null)
+      ? memberships.filter((m) => m.packClasses === null && limitOf(m) !== null)
       : [];
     const classUses = limited.length
       ? await loadClassUses(
@@ -2001,9 +2023,19 @@ export const monthPaymentProcedures = {
             .reduce((max, end) => (end > max ? end : max), today),
         )
       : [];
+    const packCounts =
+      paymentsOn && memberships.some((m) => m.packClasses !== null)
+        ? await packClassCounts(ctx.db, {
+            personId: ctx.membership.personId,
+            accountUserId: ctx.session.user.id,
+          })
+        : new Map<string, { used: number; limit: number }>();
     const classesOf = (m: (typeof memberships)[number]) => {
       const limit = limitOf(m);
       if (!paymentsOn || limit === null) return null;
+      if (m.packClasses !== null) {
+        return packCounts.get(m.assignmentId) ?? { used: 0, limit };
+      }
       const { used } = classAllowance({
         limit,
         from: m.month,
@@ -2012,8 +2044,18 @@ export const monthPaymentProcedures = {
       });
       return { used, limit };
     };
+    const endedOf = (m: (typeof memberships)[number]) =>
+      membershipEnded({
+        pack: m.packClasses !== null ? classesOf(m) : null,
+        keep: {
+          until: m.membersKeepUntil,
+          startsOn: m.startsOn,
+          day: today,
+          periodPaid: m.paymentStatus !== "unpaid",
+        },
+      });
     const choosable =
-      paymentsOn && activeStudent && covering.length === 0
+      paymentsOn && activeStudent && covering.every(endedOf)
         ? (await loadChoosablePlans(ctx.db, ctx.entity.id)).length
         : 0;
     const banner = membershipBanner({
@@ -2030,6 +2072,7 @@ export const monthPaymentProcedures = {
         held: holds.some((h) => h.assignmentId === m.assignmentId),
         awaitingStaff: m.awaitingStaff,
         firstMonth: m.firstMonth,
+        ended: endedOf(m),
         deadline: m.deadline,
       })),
       choosable,
@@ -2053,6 +2096,11 @@ export const monthPaymentProcedures = {
           ...m,
           ...upfrontOf(m),
           classes: classesOf(m),
+          endNotice:
+            m.status === "active" &&
+            keepUntilBinds(m.membersKeepUntil, m.startsOn)
+              ? keepUntilNotice(m.planName, m.membersKeepUntil)
+              : null,
           paymentDayLabel: paymentDayLabel(paymentDay(m)),
           warning: ctx.entity.membershipEnforcedAt ? m.warning : null,
           reference: paymentReference(ctx.session.user.name, m.assignmentId),

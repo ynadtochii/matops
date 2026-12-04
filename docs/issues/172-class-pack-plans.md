@@ -62,3 +62,7 @@ Decision 4 left two paths where a pack kept the day it was chosen instead of the
 1. **Record payment by a manager.** A manager cannot send a Paid on day, so `recordPurchase` used the running period and kept the old start. For a pack it now places the payment on today through `placeRecordedMonths`, the same path as the owner's Paid on day. A pack whose window had already passed can now be recorded too. A second Record on a paid pack is refused with `pack_paid` (CONFLICT).
 2. **Confirm a claim in Calendar months mode.** `confirmClaim` moved the start only in rolling mode. A pack does not follow the 1st of the month, so it now moves in both modes. The "Not done" line about Calendar months no longer applies.
 3. **Class counts are per academy.** As in ADR 171, the pack count reads class rows under RLS for one academy. A pack that covers more than one academy counts each academy on its own. The first release has one academy per gym.
+
+## Addendum, 2026-12-04: a used-up pack has ended
+
+ADR 173 replaces the "used up" lines above. A pack with no classes left no longer covers, booking says "Choose a membership to book classes at ...", and the student chooses a new plan on their own. `PACK_USED_UP` is removed.

@@ -30,8 +30,10 @@ import {
   canPriceFrom,
   discountProblem,
   isOwner,
+  keepUntilDateProblem,
   monthOf,
   rowForMonth,
+  saleState,
 } from "@matops/domain";
 import {
   ArchiveAccessPlanSchema,
@@ -40,9 +42,11 @@ import {
   SetAccessPlanPriceSchema,
   SetPlanClassLimitSchema,
   SetPlanDiscountSchema,
+  SetPlanKeepUntilSchema,
   SetPlanMethodSchema,
   SetPlanMinPeriodsSchema,
   SetPlanPaymentLinkSchema,
+  SetPlanSaleDatesSchema,
   SetPlanStaffOnlySchema,
 } from "@matops/validators";
 
@@ -260,6 +264,14 @@ function requireDiscount(rule: UpfrontRule, monthlyMinor: number | null) {
   }
 }
 
+function requireKeepUntilDate(
+  sale: { onSaleFrom: string | null; onSaleUntil: string | null },
+  until: string | null,
+) {
+  const problem = keepUntilDateProblem(sale, until);
+  if (problem) throw new TRPCError({ code: "BAD_REQUEST", message: problem });
+}
+
 export const planCatalogProcedures = {
   /** The whole catalog, archived plans included, with their coverage. */
   list: organizationManagerProcedure.query(async ({ ctx }) => {
@@ -280,7 +292,9 @@ export const planCatalogProcedures = {
       })
       .from(accessAssignment);
     const gaps = await coverageGaps(ctx.db);
-    const { month, periodMode, periodWeeks } = await currentMonthOf(ctx.db);
+    const { month, today, periodMode, periodWeeks } = await currentMonthOf(
+      ctx.db,
+    );
     const prices = await ctx.db
       .select({
         planId: accessPlanPrice.planId,
@@ -319,6 +333,10 @@ export const planCatalogProcedures = {
         discount: planRule(p),
         minPeriods: p.minPeriods,
         classesPerPeriod: p.classesPerPeriod,
+        onSaleFrom: p.onSaleFrom,
+        onSaleUntil: p.onSaleUntil,
+        membersKeepUntil: p.membersKeepUntil,
+        sale: saleState(p, today),
         pack:
           p.kind === "pack" && p.packClasses !== null && p.packWeeks !== null
             ? { classes: p.packClasses, weeks: p.packWeeks }
@@ -582,6 +600,30 @@ export const planCatalogProcedures = {
       await ctx.db
         .update(accessPlan)
         .set({ classesPerPeriod: input.classesPerPeriod })
+        .where(eq(accessPlan.id, input.planId));
+      return { ok: true as const };
+    }),
+
+  setSaleDates: organizationOwnerProcedure
+    .input(SetPlanSaleDatesSchema)
+    .mutation(async ({ ctx, input }) => {
+      const plan = await loadPlan(ctx.db, input.planId);
+      requireKeepUntilDate(input, plan.membersKeepUntil);
+      await ctx.db
+        .update(accessPlan)
+        .set({ onSaleFrom: input.onSaleFrom, onSaleUntil: input.onSaleUntil })
+        .where(eq(accessPlan.id, input.planId));
+      return { ok: true as const };
+    }),
+
+  setKeepUntil: organizationOwnerProcedure
+    .input(SetPlanKeepUntilSchema)
+    .mutation(async ({ ctx, input }) => {
+      const plan = await loadPlan(ctx.db, input.planId);
+      requireKeepUntilDate(plan, input.membersKeepUntil);
+      await ctx.db
+        .update(accessPlan)
+        .set({ membersKeepUntil: input.membersKeepUntil })
         .where(eq(accessPlan.id, input.planId));
       return { ok: true as const };
     }),

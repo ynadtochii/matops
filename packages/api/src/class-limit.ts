@@ -1,10 +1,25 @@
 import type { TenantTx } from "@matops/db";
 import type { ClassUse } from "@matops/domain";
-import { and, eq, gte, inArray, isNull, lt, or, sql } from "@matops/db";
 import {
+  and,
+  asc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "@matops/db";
+import {
+  accessAssignment,
   accessPlan,
   classInstance,
   classParticipation,
+  membershipMonth,
 } from "@matops/db/schema";
 import {
   addDays,
@@ -14,7 +29,7 @@ import {
   classesUsedText,
   coveringAssignments,
   localDateISO,
-  PACK_USED_UP,
+  packClassesUsed,
 } from "@matops/domain";
 
 import type { HeldAssignment } from "./membership-access";
@@ -71,10 +86,70 @@ export async function loadClassUses(
   }));
 }
 
+export async function packClassCounts(
+  db: TenantTx,
+  who: Who,
+  exceptClassId?: string,
+): Promise<Map<string, { used: number; limit: number }>> {
+  if (!who.personId) return new Map();
+  const rows = await db
+    .select({
+      id: accessAssignment.id,
+      from: accessAssignment.startMonth,
+      until: accessAssignment.endMonth,
+      limit: accessPlan.packClasses,
+    })
+    .from(accessAssignment)
+    .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
+    .where(
+      and(
+        eq(accessAssignment.personId, who.personId),
+        isNotNull(accessPlan.packClasses),
+        isNotNull(accessAssignment.endMonth),
+        or(
+          ne(accessAssignment.status, "cancelled"),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(membershipMonth)
+              .where(
+                and(
+                  eq(membershipMonth.assignmentId, accessAssignment.id),
+                  eq(membershipMonth.status, "confirmed"),
+                ),
+              ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(accessAssignment.startMonth), asc(accessAssignment.createdAt));
+  const packs = rows.flatMap((r) =>
+    r.until !== null && r.limit !== null
+      ? [{ id: r.id, from: r.from, until: r.until, limit: r.limit }]
+      : [],
+  );
+  if (packs.length === 0) return new Map();
+  const uses = (
+    await loadClassUses(
+      db,
+      who,
+      packs.reduce(
+        (min, p) => (p.from < min ? p.from : min),
+        packs[0]?.from ?? "",
+      ),
+      packs.reduce((max, p) => (p.until > max ? p.until : max), ""),
+    )
+  ).filter((u) => u.classId !== exceptClassId);
+  const used = packClassesUsed(packs, uses);
+  return new Map(
+    packs.map((p) => [p.id, { used: used.get(p.id) ?? 0, limit: p.limit }]),
+  );
+}
+
 export async function planClassLimits(
   db: TenantTx,
   planIds: string[],
-): Promise<Map<string, { limit: number | null; pack: boolean }>> {
+): Promise<Map<string, number | null>> {
   if (planIds.length === 0) return new Map();
   const rows = await db
     .select({
@@ -85,13 +160,7 @@ export async function planClassLimits(
     .from(accessPlan)
     .where(inArray(accessPlan.id, [...new Set(planIds)]));
   return new Map(
-    rows.map((r) => [
-      r.id,
-      {
-        limit: r.packClasses ?? r.classesPerPeriod,
-        pack: r.packClasses !== null,
-      },
-    ]),
+    rows.map((r) => [r.id, r.packClasses === null ? r.classesPerPeriod : null]),
   );
 }
 
@@ -114,7 +183,7 @@ export async function classLimitMessage(
     db,
     admitting.map((a) => a.planId),
   );
-  if (admitting.some((a) => (limits.get(a.planId)?.limit ?? null) === null)) {
+  if (admitting.some((a) => (limits.get(a.planId) ?? null) === null)) {
     return null;
   }
   const uses = await loadClassUses(
@@ -131,7 +200,7 @@ export async function classLimitMessage(
   );
   const allowances = admitting.map((a) =>
     classAllowance({
-      limit: limits.get(a.planId)?.limit ?? null,
+      limit: limits.get(a.planId) ?? null,
       from: a.periodStart,
       until: a.periodEnd,
       uses,
@@ -140,8 +209,5 @@ export async function classLimitMessage(
   );
   const blocked = blockingAllowance(allowances);
   if (blocked?.limit == null) return null;
-  const plan = admitting[allowances.indexOf(blocked)]?.planId;
-  return plan && limits.get(plan)?.pack
-    ? PACK_USED_UP
-    : classesUsedText({ used: blocked.used, limit: blocked.limit });
+  return classesUsedText({ used: blocked.used, limit: blocked.limit });
 }

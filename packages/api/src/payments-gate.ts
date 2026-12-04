@@ -57,6 +57,7 @@ export async function bookingGate(
     membership: { status: input.membership.status },
     now: new Date(),
     sessionAt: input.sessionAt,
+    classId: input.classId,
   });
   const verdict = accessAdmits(seen.now) ? seen.atSession : seen.now;
   const overLimit =
@@ -88,8 +89,10 @@ export async function bookingGate(
         locked: true,
         provisional: false,
         message:
-          verdict === "not-covered" && seen.packEnded
-            ? packEndedReason(seen.packEnded.endMonth, seen.packEnded.today)
-            : accessReason(verdict, input.entity.name),
+          verdict === "not-covered" && seen.keepUntilReason
+            ? seen.keepUntilReason
+            : verdict === "not-covered" && seen.packEnded
+              ? packEndedReason(seen.packEnded.endMonth, seen.packEnded.today)
+              : accessReason(verdict, input.entity.name),
       };
 }

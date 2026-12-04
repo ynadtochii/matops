@@ -353,6 +353,25 @@ export const SetPlanClassLimitSchema = z.object({
     .nullable(),
 });
 
+export const SetPlanSaleDatesSchema = z
+  .object({
+    planId: z.uuid(),
+    onSaleFrom: z.iso.date().nullable(),
+    onSaleUntil: z.iso.date().nullable(),
+  })
+  .refine(
+    (v) =>
+      v.onSaleFrom === null ||
+      v.onSaleUntil === null ||
+      v.onSaleFrom <= v.onSaleUntil,
+    "The first day on sale cannot be after the last day",
+  );
+
+export const SetPlanKeepUntilSchema = z.object({
+  planId: z.uuid(),
+  membersKeepUntil: z.iso.date().nullable(),
+});
+
 export const SetPlanStaffOnlySchema = z.object({
   planId: z.uuid(),
   staffOnly: z.boolean(),
