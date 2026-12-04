@@ -290,6 +290,13 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
   } | null>(null);
 
   const held = useQuery(trpc.accessPlan.forUser.queryOptions({ personId }));
+  const packClasses = useQuery(
+    trpc.accessPlan.packClassesFor.queryOptions({ personId }),
+  );
+  const classesLeft = (assignmentId: string) => {
+    const classes = packClasses.data?.[assignmentId];
+    return classes ? ` · ${packClassesLeftText(classes)}` : "";
+  };
   const plans = useQuery(trpc.accessPlan.list.queryOptions());
   const nameOf = (id: string) =>
     entities.find((e) => e.id === id)?.name ?? "a closed branch";
@@ -402,7 +409,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
                   <span className="text-muted-foreground text-xs">
                     Class pack of {h.packClasses}{" "}
                     {h.packClasses === 1 ? "class" : "classes"}
-                    {h.classes ? ` · ${packClassesLeftText(h.classes)}` : ""}
+                    {classesLeft(h.id)}
                   </span>
                 )}
                 {h.status === "active" &&

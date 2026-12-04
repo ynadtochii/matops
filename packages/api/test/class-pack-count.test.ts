@@ -52,7 +52,9 @@ describe("pack class count", () => {
   const classesOf = async (userId: string) => ({
     student: (await h.as(userId, ACAD).accessPlan.mine()).memberships[0]
       ?.classes,
-    staff: (await owner().accessPlan.forUser({ userId }))[0]?.classes,
+    staff: Object.values(
+      await owner().accessPlan.packClassesFor({ userId }),
+    )[0],
   });
 
   beforeAll(async () => {
