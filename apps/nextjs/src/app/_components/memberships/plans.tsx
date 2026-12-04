@@ -355,6 +355,25 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
             )}
           </dd>
 
+          <dt className="text-muted-foreground">
+            {owner ? (
+              <label htmlFor={`plan-keep-until-${plan.id}`}>
+                Members keep it until
+              </label>
+            ) : (
+              "Members keep it until"
+            )}
+          </dt>
+          <dd>
+            {owner ? (
+              <KeepUntilField key={plan.membersKeepUntil} plan={plan} />
+            ) : plan.membersKeepUntil ? (
+              formatDay(plan.membersKeepUntil)
+            ) : (
+              "No limit"
+            )}
+          </dd>
+
           {priced && (
             <>
               <dt className="text-muted-foreground">Ways to pay</dt>
@@ -578,6 +597,45 @@ function SaleDatesField({ plan }: { plan: Plan }) {
           The first day on sale cannot be after the last day.
         </FieldError>
       )}
+    </div>
+  );
+}
+
+function KeepUntilField({ plan }: { plan: Plan }) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(plan.membersKeepUntil ?? "");
+  const save = useMutation(
+    trpc.accessPlan.setKeepUntil.mutationOptions({
+      onSuccess: () =>
+        queryClient.invalidateQueries(trpc.accessPlan.list.pathFilter()),
+      onError: (e) => toast.error(e.message || "Couldn't save that."),
+    }),
+  );
+  const commit = () => {
+    const membersKeepUntil = value || null;
+    if (membersKeepUntil === plan.membersKeepUntil) return;
+    save.mutate({ planId: plan.id, membersKeepUntil });
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <Input
+        id={`plan-keep-until-${plan.id}`}
+        type="date"
+        className="w-44"
+        value={value}
+        disabled={save.isPending}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit();
+        }}
+      />
+      <span className="text-muted-foreground text-xs">
+        Once the sale ends, members pay only for periods that start by this day.
+        After it, they choose a new plan. Leave it empty for no limit.
+      </span>
     </div>
   );
 }

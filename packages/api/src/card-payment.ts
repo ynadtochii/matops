@@ -20,6 +20,7 @@ import {
   monthEvidence,
   writeMonthDecision,
 } from "./month-write";
+import { keepUntilProblem } from "./purchase-write";
 import { clientIp, take } from "./rate-limit";
 import { openSecretWithAny } from "./secret-box";
 import { verifyStripeEvent } from "./stripe-signature";
@@ -129,6 +130,7 @@ export async function handleCardPaymentEvent(
           `Paid ${formatMoney(amount, paidCurrency)}, but the month costs ${formatMoney(evidence.priceMinor, evidence.currency)}.`,
         );
       }
+      const late = await keepUntilProblem(tx, assignment, [reference.month]);
       const written = await writeMonthDecision(tx, {
         organizationId: deps.organizationId,
         assignment,
@@ -141,6 +143,13 @@ export async function handleCardPaymentEvent(
         reason: sessionId,
         now: new Date(),
       });
+      if (late) {
+        await settle(
+          "needs_review",
+          `${late} Stripe took the money, so MatOps marked the period paid.`,
+        );
+        return { outcome: "needs_review" as const, promote: written.promote };
+      }
       await settle("confirmed", null);
       return { outcome: "confirmed" as const, promote: written.promote };
     },

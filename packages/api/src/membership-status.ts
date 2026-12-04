@@ -62,6 +62,7 @@ interface MembershipStanding {
   planId: string;
   planName: string;
   packClasses: number | null;
+  membersKeepUntil: string | null;
   status: string;
   entityIds: string[];
   /**
@@ -197,6 +198,7 @@ export async function membershipStanding(
       planId: accessAssignment.planId,
       planName: accessPlan.name,
       packClasses: accessPlan.packClasses,
+      membersKeepUntil: accessPlan.membersKeepUntil,
     })
     .from(accessAssignment)
     .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -285,6 +287,7 @@ export async function membershipStanding(
       planId: r.planId,
       planName: r.planName,
       packClasses: r.packClasses,
+      membersKeepUntil: r.membersKeepUntil,
       status: r.status,
       // The amount they were asked for, and nothing about whether it arrived:
       // `paid` is a tick somebody made, never money the gym counted (ADR 127).

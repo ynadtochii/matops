@@ -23,3 +23,7 @@ Migration `0030_plan_sale_dates`, structure only: `access_plan.on_sale_from`, `o
 
 - Members keep it until (ticket #56).
 - Archiving a plan on its own after the sale ends.
+
+## Addendum, 2026-12-04: members keep it until
+
+ADR 175 builds the "Members keep it until" line above. `members_keep_until` is now used.

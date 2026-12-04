@@ -134,6 +134,11 @@ function MembershipSettled() {
                     : classesUsedText(membership.classes)}
                 </p>
               )}
+              {membership.endNotice && (
+                <p className="text-muted-foreground mt-1 text-xs">
+                  {membership.endNotice}
+                </p>
+              )}
             </div>
             {membership.status === "active" &&
               membership.paymentRequired &&

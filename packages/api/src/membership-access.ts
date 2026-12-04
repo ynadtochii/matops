@@ -24,13 +24,14 @@ import {
   isStaff,
   localDateISO,
   membershipAccess,
+  membershipEnded,
   payDeadline,
   periodBoundary,
   priceForMonth,
   runningOn,
 } from "@matops/domain";
 
-import { usedUpPacks } from "./class-limit";
+import { packClassCounts } from "./class-limit";
 import { membershipCalendar } from "./membership-status";
 
 export async function loadStaffAccess(
@@ -165,6 +166,7 @@ export async function loadMembershipAccess(
       periodWeeks: accessAssignment.periodWeeks,
       createdAt: accessAssignment.createdAt,
       packWeeks: accessPlan.packWeeks,
+      membersKeepUntil: accessPlan.membersKeepUntil,
     })
     .from(accessAssignment)
     .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -238,7 +240,7 @@ export async function loadMembershipAccess(
         )
     : [];
   const heldAssignmentIds = new Set(holds.map((hold) => hold.assignmentId));
-  const usedUp = await usedUpPacks(
+  const packs = await packClassCounts(
     db,
     { personId: personId ?? null, accountUserId },
     input.classId,
@@ -253,7 +255,17 @@ export async function loadMembershipAccess(
       periodStart: month,
       periodEnd: periodBoundary(month, a),
       status: a.status as ApplicableAssignment["status"],
-      ended: usedUp.has(a.id),
+      ended: membershipEnded({
+        pack: packs.get(a.id) ?? null,
+        keep: {
+          until: a.membersKeepUntil,
+          startsOn: a.startsOn,
+          day,
+          periodPaid:
+            (months.find((m) => m.assignmentId === a.id && m.month === month)
+              ?.status ?? "unpaid") !== "unpaid",
+        },
+      }),
       entityIds: coverage
         .filter((c) => c.planId === a.planId)
         .map((c) => c.entityId),

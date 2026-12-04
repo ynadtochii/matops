@@ -29,7 +29,6 @@ import {
   classesUsedText,
   coveringAssignments,
   localDateISO,
-  membershipEnded,
   packClassesUsed,
 } from "@matops/domain";
 
@@ -144,19 +143,6 @@ export async function packClassCounts(
   const used = packClassesUsed(packs, uses);
   return new Map(
     packs.map((p) => [p.id, { used: used.get(p.id) ?? 0, limit: p.limit }]),
-  );
-}
-
-export async function usedUpPacks(
-  db: TenantTx,
-  who: Who,
-  exceptClassId?: string,
-): Promise<Set<string>> {
-  const counts = await packClassCounts(db, who, exceptClassId);
-  return new Set(
-    [...counts]
-      .filter(([, pack]) => membershipEnded({ pack }))
-      .map(([id]) => id),
   );
 }
 

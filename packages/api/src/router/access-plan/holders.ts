@@ -40,6 +40,7 @@ import {
   formatDeadline,
   formatPeriod,
   isStaffRole,
+  keepUntilBinds,
   localDateISO,
   lowestPeriods,
   packEndsOn,
@@ -224,11 +225,14 @@ export async function assignOne(
   // rule ADR 128 chose. A period that already ENDED is history and is never
   // reopened (ADR 129), so returning to a plan writes a second period beside
   // the first rather than rewriting it.
+  const pastKeepUntil =
+    plan.membersKeepUntil !== null && today > plan.membersKeepUntil;
   const held = periods.find(
     (a) =>
       a.planId === plan.id &&
       appliesInMonth(a, startMonth) &&
-      (input.restore !== false || a.status === "active"),
+      (input.restore !== false || a.status === "active") &&
+      !(pastKeepUntil && keepUntilBinds(plan.membersKeepUntil, a.startsOn)),
   );
 
   // Archived stops NEW memberships only. Someone who already holds one keeps
@@ -833,6 +837,7 @@ export const planHolderProcedures = {
           archived: accessPlan.archivedAt,
           minPeriods: accessPlan.minPeriods,
           packClasses: accessPlan.packClasses,
+          membersKeepUntil: accessPlan.membersKeepUntil,
           status: accessAssignment.status,
           startMonth: accessAssignment.startMonth,
           startsOn: accessAssignment.startsOn,
@@ -970,6 +975,9 @@ export const planHolderProcedures = {
           planArchived: r.archived !== null,
           lowestPeriods: lowestPeriods(r.minPeriods, paid.has(r.id)),
           packClasses: r.packClasses,
+          keepUntilLabel: keepUntilBinds(r.membersKeepUntil, r.startsOn)
+            ? formatDay(r.membersKeepUntil)
+            : null,
           status: r.status,
           startMonth: r.startMonth,
           endMonth: r.endMonth,

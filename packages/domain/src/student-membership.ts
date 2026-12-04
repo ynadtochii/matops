@@ -1,4 +1,5 @@
 import type { Money } from "./plan-price";
+import { keepUntilBinds } from "./membership-access";
 import { formatDeadline } from "./membership-month";
 import { formatDay } from "./membership-period";
 
@@ -34,6 +35,27 @@ export function saleDatesLabel(sale: SaleDates): string {
   if (from) return `From ${from}`;
   if (until) return `Until ${until}`;
   return "No dates";
+}
+
+export interface PlanDates extends SaleDates {
+  membersKeepUntil: string | null;
+}
+
+export function periodPayable(
+  plan: PlanDates,
+  input: { startsOn: string; periodStart: string; today: string },
+): boolean {
+  if (!keepUntilBinds(plan.membersKeepUntil, input.startsOn)) return true;
+  if (saleState(plan, input.today) === "on") return true;
+  return input.periodStart <= plan.membersKeepUntil;
+}
+
+export function keepUntilNotice(planName: string, until: string): string {
+  return `Your plan, ${planName}, ends on ${formatDay(until)}. After that, choose a new plan.`;
+}
+
+export function keepUntilRefusal(until: string): string {
+  return `This plan ends on ${formatDay(until)}. A payment can only cover periods that start by then.`;
 }
 
 export function choosablePlans<T extends PlanOffer>(

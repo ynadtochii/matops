@@ -65,10 +65,32 @@ export function assignmentAdmits(
   );
 }
 
+export function keepUntilBinds(
+  until: string | null,
+  startsOn: string,
+): until is string {
+  return until !== null && startsOn <= until;
+}
+
+export interface KeepUntil {
+  until: string | null;
+  startsOn: string;
+  day: string;
+  periodPaid: boolean;
+}
+
 export function membershipEnded(input: {
   pack: { used: number; limit: number } | null;
+  keep: KeepUntil | null;
 }): boolean {
-  return input.pack !== null && input.pack.used >= input.pack.limit;
+  if (input.pack !== null && input.pack.used >= input.pack.limit) return true;
+  const keep = input.keep;
+  return (
+    keep !== null &&
+    keepUntilBinds(keep.until, keep.startsOn) &&
+    keep.day > keep.until &&
+    !keep.periodPaid
+  );
 }
 
 /** The active memberships whose plan names this branch. */
