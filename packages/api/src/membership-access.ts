@@ -165,7 +165,6 @@ export async function loadMembershipAccess(
       periodWeeks: accessAssignment.periodWeeks,
       createdAt: accessAssignment.createdAt,
       packWeeks: accessPlan.packWeeks,
-      packClasses: accessPlan.packClasses,
     })
     .from(accessAssignment)
     .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -239,27 +238,9 @@ export async function loadMembershipAccess(
         )
     : [];
   const heldAssignmentIds = new Set(holds.map((hold) => hold.assignmentId));
-  const activePacks = held.filter(
-    (a) => a.status === "active" && a.packClasses !== null,
-  );
   const usedUp = await usedUpPacks(
     db,
     { personId: personId ?? null, accountUserId },
-    [
-      ...runningOn(nowDay, activePacks),
-      ...runningOn(sessionDay, activePacks),
-    ].flatMap(({ month, ...a }) =>
-      a.packClasses === null
-        ? []
-        : [
-            {
-              id: a.id,
-              limit: a.packClasses,
-              from: month,
-              until: periodBoundary(month, a),
-            },
-          ],
-    ),
     input.classId,
   );
 

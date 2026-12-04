@@ -1,21 +1,36 @@
 import type { TenantTx } from "@matops/db";
 import type { ClassUse } from "@matops/domain";
-import { and, eq, gte, inArray, isNull, lt, or, sql } from "@matops/db";
 import {
+  and,
+  asc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "@matops/db";
+import {
+  accessAssignment,
   accessPlan,
   classInstance,
   classParticipation,
+  membershipMonth,
 } from "@matops/db/schema";
 import {
   addDays,
   assignmentAdmits,
   blockingAllowance,
   classAllowance,
-  classesUsedBetween,
   classesUsedText,
   coveringAssignments,
   localDateISO,
   membershipEnded,
+  packClassesUsed,
 } from "@matops/domain";
 
 import type { HeldAssignment } from "./membership-access";
@@ -72,13 +87,49 @@ export async function loadClassUses(
   }));
 }
 
-export async function usedUpPacks(
+export async function packClassCounts(
   db: TenantTx,
   who: Who,
-  packs: { id: string; limit: number; from: string; until: string }[],
   exceptClassId?: string,
-): Promise<Set<string>> {
-  if (packs.length === 0) return new Set();
+): Promise<Map<string, { used: number; limit: number }>> {
+  if (!who.personId) return new Map();
+  const rows = await db
+    .select({
+      id: accessAssignment.id,
+      from: accessAssignment.startMonth,
+      until: accessAssignment.endMonth,
+      limit: accessPlan.packClasses,
+    })
+    .from(accessAssignment)
+    .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
+    .where(
+      and(
+        eq(accessAssignment.personId, who.personId),
+        isNotNull(accessPlan.packClasses),
+        isNotNull(accessAssignment.endMonth),
+        or(
+          ne(accessAssignment.status, "cancelled"),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(membershipMonth)
+              .where(
+                and(
+                  eq(membershipMonth.assignmentId, accessAssignment.id),
+                  eq(membershipMonth.status, "confirmed"),
+                ),
+              ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(accessAssignment.startMonth), asc(accessAssignment.createdAt));
+  const packs = rows.flatMap((r) =>
+    r.until !== null && r.limit !== null
+      ? [{ id: r.id, from: r.from, until: r.until, limit: r.limit }]
+      : [],
+  );
+  if (packs.length === 0) return new Map();
   const uses = (
     await loadClassUses(
       db,
@@ -90,17 +141,22 @@ export async function usedUpPacks(
       packs.reduce((max, p) => (p.until > max ? p.until : max), ""),
     )
   ).filter((u) => u.classId !== exceptClassId);
+  const used = packClassesUsed(packs, uses);
+  return new Map(
+    packs.map((p) => [p.id, { used: used.get(p.id) ?? 0, limit: p.limit }]),
+  );
+}
+
+export async function usedUpPacks(
+  db: TenantTx,
+  who: Who,
+  exceptClassId?: string,
+): Promise<Set<string>> {
+  const counts = await packClassCounts(db, who, exceptClassId);
   return new Set(
-    packs
-      .filter((p) =>
-        membershipEnded({
-          pack: {
-            used: classesUsedBetween(uses, p.from, p.until),
-            limit: p.limit,
-          },
-        }),
-      )
-      .map((p) => p.id),
+    [...counts]
+      .filter(([, pack]) => membershipEnded({ pack }))
+      .map(([id]) => id),
   );
 }
 
@@ -117,7 +173,9 @@ export async function planClassLimits(
     })
     .from(accessPlan)
     .where(inArray(accessPlan.id, [...new Set(planIds)]));
-  return new Map(rows.map((r) => [r.id, r.packClasses ?? r.classesPerPeriod]));
+  return new Map(
+    rows.map((r) => [r.id, r.packClasses === null ? r.classesPerPeriod : null]),
+  );
 }
 
 export async function classLimitMessage(

@@ -96,22 +96,13 @@ export const studentPlanRouter = {
         });
       }
       const covered = covering.filter((m) => m.status === "active" && m.covers);
-      const usedUp = await usedUpPacks(
-        ctx.db,
-        { personId, accountUserId: ctx.session.user.id },
-        covered.flatMap((m) =>
-          m.packClasses === null
-            ? []
-            : [
-                {
-                  id: m.assignmentId,
-                  limit: m.packClasses,
-                  from: m.month,
-                  until: m.nextPaymentOn,
-                },
-              ],
-        ),
-      );
+      const usedUp = await usedUpPacks(ctx.db, {
+        personId,
+        accountUserId: ctx.session.user.id,
+      });
+      const ended = covered
+        .filter((m) => usedUp.has(m.assignmentId))
+        .map((m) => m.assignmentId);
       const current = covered.filter((m) => !usedUp.has(m.assignmentId));
       const same = current.find((m) => m.planId === plan.id);
       if (same) return { assignmentId: same.assignmentId, created: false };
@@ -167,11 +158,11 @@ export const studentPlanRouter = {
           });
         }
       }
-      if (usedUp.size) {
+      if (ended.length) {
         await ctx.db
           .update(accessAssignment)
           .set({ status: "cancelled" })
-          .where(inArray(accessAssignment.id, [...usedUp]));
+          .where(inArray(accessAssignment.id, ended));
       }
       for (const m of current) {
         await ctx.db
