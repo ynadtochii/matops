@@ -11,10 +11,11 @@ import {
   assignmentAdmits,
   blockingAllowance,
   classAllowance,
+  classesUsedBetween,
   classesUsedText,
   coveringAssignments,
   localDateISO,
-  PACK_USED_UP,
+  membershipEnded,
 } from "@matops/domain";
 
 import type { HeldAssignment } from "./membership-access";
@@ -71,10 +72,42 @@ export async function loadClassUses(
   }));
 }
 
+export async function usedUpPacks(
+  db: TenantTx,
+  who: Who,
+  packs: { id: string; limit: number; from: string; until: string }[],
+  exceptClassId?: string,
+): Promise<Set<string>> {
+  if (packs.length === 0) return new Set();
+  const uses = (
+    await loadClassUses(
+      db,
+      who,
+      packs.reduce(
+        (min, p) => (p.from < min ? p.from : min),
+        packs[0]?.from ?? "",
+      ),
+      packs.reduce((max, p) => (p.until > max ? p.until : max), ""),
+    )
+  ).filter((u) => u.classId !== exceptClassId);
+  return new Set(
+    packs
+      .filter((p) =>
+        membershipEnded({
+          pack: {
+            used: classesUsedBetween(uses, p.from, p.until),
+            limit: p.limit,
+          },
+        }),
+      )
+      .map((p) => p.id),
+  );
+}
+
 export async function planClassLimits(
   db: TenantTx,
   planIds: string[],
-): Promise<Map<string, { limit: number | null; pack: boolean }>> {
+): Promise<Map<string, number | null>> {
   if (planIds.length === 0) return new Map();
   const rows = await db
     .select({
@@ -84,15 +117,7 @@ export async function planClassLimits(
     })
     .from(accessPlan)
     .where(inArray(accessPlan.id, [...new Set(planIds)]));
-  return new Map(
-    rows.map((r) => [
-      r.id,
-      {
-        limit: r.packClasses ?? r.classesPerPeriod,
-        pack: r.packClasses !== null,
-      },
-    ]),
-  );
+  return new Map(rows.map((r) => [r.id, r.packClasses ?? r.classesPerPeriod]));
 }
 
 export async function classLimitMessage(
@@ -114,7 +139,7 @@ export async function classLimitMessage(
     db,
     admitting.map((a) => a.planId),
   );
-  if (admitting.some((a) => (limits.get(a.planId)?.limit ?? null) === null)) {
+  if (admitting.some((a) => (limits.get(a.planId) ?? null) === null)) {
     return null;
   }
   const uses = await loadClassUses(
@@ -131,7 +156,7 @@ export async function classLimitMessage(
   );
   const allowances = admitting.map((a) =>
     classAllowance({
-      limit: limits.get(a.planId)?.limit ?? null,
+      limit: limits.get(a.planId) ?? null,
       from: a.periodStart,
       until: a.periodEnd,
       uses,
@@ -140,8 +165,5 @@ export async function classLimitMessage(
   );
   const blocked = blockingAllowance(allowances);
   if (blocked?.limit == null) return null;
-  const plan = admitting[allowances.indexOf(blocked)]?.planId;
-  return plan && limits.get(plan)?.pack
-    ? PACK_USED_UP
-    : classesUsedText({ used: blocked.used, limit: blocked.limit });
+  return classesUsedText({ used: blocked.used, limit: blocked.limit });
 }

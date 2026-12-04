@@ -92,6 +92,9 @@ describe("membershipBanner", () => {
     expect(banner([])).toBe("choose_plan");
     expect(banner([held({ covers: false })])).toBe("choose_plan");
     expect(banner([held({ status: "cancelled" })])).toBe("choose_plan");
+    expect(banner([held({ paymentStatus: "confirmed", ended: true })])).toBe(
+      "choose_plan",
+    );
     expect(banner([], { choosable: 0 })).toBe("no_plans");
   });
 

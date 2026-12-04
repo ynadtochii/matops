@@ -59,6 +59,7 @@ import {
   MAX_UPFRONT_MONTHS,
   membershipBanner,
   membershipBannerText,
+  membershipEnded,
   monthOf,
   packEndsOn,
   paidUntil,
@@ -2012,8 +2013,12 @@ export const monthPaymentProcedures = {
       });
       return { used, limit };
     };
+    const endedOf = (m: (typeof memberships)[number]) =>
+      membershipEnded({
+        pack: m.packClasses !== null ? classesOf(m) : null,
+      });
     const choosable =
-      paymentsOn && activeStudent && covering.length === 0
+      paymentsOn && activeStudent && covering.every(endedOf)
         ? (await loadChoosablePlans(ctx.db, ctx.entity.id)).length
         : 0;
     const banner = membershipBanner({
@@ -2030,6 +2035,7 @@ export const monthPaymentProcedures = {
         held: holds.some((h) => h.assignmentId === m.assignmentId),
         awaitingStaff: m.awaitingStaff,
         firstMonth: m.firstMonth,
+        ended: endedOf(m),
         deadline: m.deadline,
       })),
       choosable,

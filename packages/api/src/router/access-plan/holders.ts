@@ -187,6 +187,7 @@ export async function assignOne(
     assigningEntityId?: string | null;
     startMonth?: string | null;
     startsOn?: string | null;
+    restore?: boolean;
   },
 ) {
   const plan = await loadPlan(ctx.db, input.planId);
@@ -227,7 +228,10 @@ export async function assignOne(
   // reopened (ADR 129), so returning to a plan writes a second period beside
   // the first rather than rewriting it.
   const held = periods.find(
-    (a) => a.planId === plan.id && appliesInMonth(a, startMonth),
+    (a) =>
+      a.planId === plan.id &&
+      appliesInMonth(a, startMonth) &&
+      (input.restore !== false || a.status === "active"),
   );
 
   // Archived stops NEW memberships only. Someone who already holds one keeps

@@ -42,6 +42,7 @@ export interface BannerMembership {
   held: boolean;
   awaitingStaff: boolean;
   firstMonth: boolean;
+  ended?: boolean;
   deadline: Date;
 }
 
@@ -76,7 +77,7 @@ export function membershipBanner(input: {
 }): MembershipBanner | null {
   if (!input.paymentsOn || !input.activeStudent) return null;
   const covering = input.memberships.filter(
-    (m) => m.status === "active" && m.covers,
+    (m) => m.status === "active" && m.covers && m.ended !== true,
   );
   if (covering.length === 0) {
     const paused = suspendedMembership(input.memberships);

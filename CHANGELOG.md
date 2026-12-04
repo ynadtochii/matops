@@ -2,6 +2,7 @@
 
 ## Unreleased: first release, one academy
 
+- Choose again after a used-up pack (ADR 173, spec S9, O7). A pack with no classes left has ended: booking and the desk check-in say "Choose a membership to book classes at ...", and Membership shows the plan list. The student chooses a new plan without asking the gym. The old pack is ended, not deleted, and keeps its payments. A student choosing a plan no longer brings back a cancelled membership. No migration.
 - A class pack now starts on the day it is paid in every path: a manager's Record payment and a confirmed claim in Calendar months mode no longer keep the day it was chosen (ADR 172 addendum). No migration.
 - Pack class count (ADR 172 addendum, spec S9, O7). Each class booked or marked present uses one class from the member's pack, and a cancelled booking gives it back. Booking and the desk check-in say "Your pack is used up." or "Your pack has ended."; staff roster marks are never blocked. Students and staff see "6 of 10 classes left". No migration.
 - Class pack plans (ADR 172, spec S9, O7). The owner adds a Class pack plan in Plans: a number of classes, valid for N weeks from the day it is paid, one price. Students choose and pay it like a membership in one payment, and book until its last day once staff confirm it; after that, booking says when the pack ended and they choose again. Staff record it with Record payment. Counting classes used comes next. Migration `0029_class_packs` adds `access_plan.kind`, `pack_classes` and `pack_weeks` and allows `access_assignment.period_weeks` up to 52.

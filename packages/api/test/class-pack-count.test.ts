@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { eq } from "@matops/db";
-import { entity } from "@matops/db/schema";
+import { accessAssignment, entity, membershipMonth } from "@matops/db/schema";
 
 import type { Harness } from "./helpers";
 import { resetRateLimits } from "../src/rate-limit";
@@ -18,16 +18,19 @@ const OWNER = "u_count_owner";
 const STUDENT = "u_count_student";
 const DESKER = "u_count_desker";
 const ENDER = "u_count_ender";
+const CHOOSER = "u_count_chooser";
+const LEFTOVER = "u_count_leftover";
 const RUNNING = "00000000-0000-4000-8000-0000000e0001";
 const C1 = "00000000-0000-4000-8000-0000000e0002";
 const C2 = "00000000-0000-4000-8000-0000000e0003";
 const C3 = "00000000-0000-4000-8000-0000000e0004";
 const AFTER = "00000000-0000-4000-8000-0000000e0005";
-const USED_UP = "Your pack is used up. Ask your gym about a new plan.";
+const NOT_COVERED = /^Choose a membership to book classes at /;
 
 describe("pack class count", () => {
   let h: Harness;
   let packId: string;
+  let periodId: string;
 
   const owner = () => h.as(OWNER, ACAD);
   const desk = () => h.as("nobody", null).desk;
@@ -48,6 +51,7 @@ describe("pack class count", () => {
       months: 1,
       paidOn: "2026-11-14",
     });
+    return assignmentId;
   };
   const classesOf = async (userId: string) => ({
     student: (await h.as(userId, ACAD).accessPlan.mine()).memberships[0]
@@ -70,6 +74,8 @@ describe("pack class count", () => {
           { userId: STUDENT, role: "student", status: "active" },
           { userId: DESKER, role: "student", status: "active" },
           { userId: ENDER, role: "student", status: "active" },
+          { userId: CHOOSER, role: "student", status: "active" },
+          { userId: LEFTOVER, role: "student", status: "active" },
         ],
       },
     ]);
@@ -118,6 +124,14 @@ describe("pack class count", () => {
         pack: { classes: 2, weeks: 4 },
       })
     ).id;
+    periodId = (
+      await owner().accessPlan.create({
+        name: "Monthly",
+        entityIds: [ACAD],
+        priceMinor: 6000,
+        currency: "EUR",
+      })
+    ).id;
     await buyPack(STUDENT);
     await buyPack(DESKER);
     await buyPack(ENDER);
@@ -140,7 +154,7 @@ describe("pack class count", () => {
     await h.as(STUDENT, ACAD).booking.book({ classId: C2 });
     expect(
       await refusal(h.as(STUDENT, ACAD).booking.book({ classId: C3 })),
-    ).toBe(USED_UP);
+    ).toMatch(NOT_COVERED);
     expect(
       await rejectionCode(h.as(STUDENT, ACAD).booking.book({ classId: C3 })),
     ).toBe("PRECONDITION_FAILED");
@@ -148,6 +162,12 @@ describe("pack class count", () => {
       student: { used: 2, limit: 2 },
       staff: { used: 2, limit: 2 },
     });
+  });
+
+  it("still lets the student book a class the pack already counts", async () => {
+    expect((await h.as(STUDENT, ACAD).booking.book({ classId: C2 })).ok).toBe(
+      true,
+    );
   });
 
   it("gives a class back when a booking is cancelled", async () => {
@@ -173,7 +193,7 @@ describe("pack class count", () => {
           memberId: memberId(ACAD, DESKER),
         }),
       ),
-    ).toBe(USED_UP);
+    ).toMatch(NOT_COVERED);
   });
 
   it("never blocks staff marking the roster", async () => {
@@ -184,6 +204,64 @@ describe("pack class count", () => {
     );
     expect(res.rows[0]?.attendance_status).toBe("present");
     expect((await classesOf(DESKER)).staff).toEqual({ used: 3, limit: 2 });
+  });
+
+  it("shows the plan list once the pack is used up", async () => {
+    const old = await buyPack(CHOOSER);
+    await h.as(CHOOSER, ACAD).booking.book({ classId: C1 });
+    await h.as(CHOOSER, ACAD).booking.book({ classId: C2 });
+    const access = await h.as(CHOOSER, ACAD).booking.access();
+    expect(access.locked).toBe(true);
+    expect(access.message).toMatch(NOT_COVERED);
+    expect((await h.as(CHOOSER, ACAD).accessPlan.mine()).banner?.kind).toBe(
+      "choose_plan",
+    );
+
+    const next = await h
+      .as(CHOOSER, ACAD)
+      .studentPlan.choose({ planId: packId });
+    expect(next.created).toBe(true);
+    expect(next.assignmentId).not.toBe(old);
+    const [ended] = await h.exec
+      .select({ status: accessAssignment.status })
+      .from(accessAssignment)
+      .where(eq(accessAssignment.id, old));
+    expect(ended?.status).toBe("cancelled");
+    const paid = await h.exec
+      .select({ status: membershipMonth.status })
+      .from(membershipMonth)
+      .where(eq(membershipMonth.assignmentId, old));
+    expect(paid.map((m) => m.status)).toEqual(["confirmed"]);
+    expect((await h.as(CHOOSER, ACAD).accessPlan.mine()).banner?.kind).toBe(
+      "finish_payment",
+    );
+  });
+
+  it("still deletes an unpaid first choice when the student swaps", async () => {
+    await h.as(CHOOSER, ACAD).studentPlan.choose({ planId: periodId });
+    const held = await owner().accessPlan.forUser({ userId: CHOOSER });
+    expect(held.map((m) => [m.planName, m.status]).sort()).toEqual([
+      ["Monthly", "active"],
+      ["Two classes", "cancelled"],
+    ]);
+  });
+
+  it("keeps asking the gym while a paid pack has classes left", async () => {
+    const pack = await buyPack(LEFTOVER);
+    await h.as(LEFTOVER, ACAD).booking.book({ classId: C1 });
+    expect(
+      await h.as(LEFTOVER, ACAD).studentPlan.choose({ planId: packId }),
+    ).toEqual({ assignmentId: pack, created: false });
+    expect(
+      await refusal(
+        h.as(LEFTOVER, ACAD).studentPlan.choose({ planId: periodId }),
+      ),
+    ).toBe("You already have a membership. Ask your gym to change it.");
+    expect(
+      await rejectionCode(
+        h.as(LEFTOVER, ACAD).studentPlan.choose({ planId: periodId }),
+      ),
+    ).toBe("CONFLICT");
   });
 
   it("refuses a pack past its end date with classes left", async () => {

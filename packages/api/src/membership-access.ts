@@ -18,6 +18,7 @@ import {
   user,
 } from "@matops/db/schema";
 import {
+  coveringAssignments,
   currentPeriod,
   isFreeMembershipMonth,
   isStaff,
@@ -29,6 +30,7 @@ import {
   runningOn,
 } from "@matops/domain";
 
+import { usedUpPacks } from "./class-limit";
 import { membershipCalendar } from "./membership-status";
 
 export async function loadStaffAccess(
@@ -119,6 +121,7 @@ interface AccessQuery {
   now: Date;
   /** When the class starts. Defaults to `now` for a question about today. */
   sessionAt?: Date;
+  classId?: string;
 }
 
 export async function loadMembershipAccess(
@@ -162,6 +165,7 @@ export async function loadMembershipAccess(
       periodWeeks: accessAssignment.periodWeeks,
       createdAt: accessAssignment.createdAt,
       packWeeks: accessPlan.packWeeks,
+      packClasses: accessPlan.packClasses,
     })
     .from(accessAssignment)
     .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
@@ -235,6 +239,29 @@ export async function loadMembershipAccess(
         )
     : [];
   const heldAssignmentIds = new Set(holds.map((hold) => hold.assignmentId));
+  const activePacks = held.filter(
+    (a) => a.status === "active" && a.packClasses !== null,
+  );
+  const usedUp = await usedUpPacks(
+    db,
+    { personId: personId ?? null, accountUserId },
+    [
+      ...runningOn(nowDay, activePacks),
+      ...runningOn(sessionDay, activePacks),
+    ].flatMap(({ month, ...a }) =>
+      a.packClasses === null
+        ? []
+        : [
+            {
+              id: a.id,
+              limit: a.packClasses,
+              from: month,
+              until: periodBoundary(month, a),
+            },
+          ],
+    ),
+    input.classId,
+  );
 
   // A membership only counts on the days its period covers (ADR 129, ADR 163),
   // and each one is judged in its own current period.
@@ -245,6 +272,7 @@ export async function loadMembershipAccess(
       periodStart: month,
       periodEnd: periodBoundary(month, a),
       status: a.status as ApplicableAssignment["status"],
+      ended: usedUp.has(a.id),
       entityIds: coverage
         .filter((c) => c.planId === a.planId)
         .map((c) => c.entityId),
@@ -322,11 +350,13 @@ export async function loadMembershipAccess(
     atSession: sessionVerdict,
     assignments: nowAssignments,
     sessionAssignments,
-    accessSource: nowAssignments.some(
-      (a) => a.status === "active" && a.entityIds.includes(input.entityId),
-    )
-      ? "membership"
-      : null,
+    accessSource:
+      coveringAssignments({
+        entityId: input.entityId,
+        assignments: nowAssignments,
+      }).length > 0
+        ? "membership"
+        : null,
     packEnded: packEndedOn ? { endMonth: packEndedOn, today: nowDay } : null,
   };
 }

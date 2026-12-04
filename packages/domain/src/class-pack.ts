@@ -12,9 +12,6 @@ export function packLabel(classes: number, weeks: number): string {
   return `${classes} ${classes === 1 ? "class" : "classes"}, valid ${weeks} ${weeks === 1 ? "week" : "weeks"}`;
 }
 
-export const PACK_USED_UP =
-  "Your pack is used up. Ask your gym about a new plan.";
-
 export function packEndedReason(endMonth: string, today: string): string {
   const lastDay = formatDay(addDays(endMonth, -1));
   return endMonth <= today

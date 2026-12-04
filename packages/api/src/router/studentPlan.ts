@@ -18,6 +18,7 @@ import {
 } from "@matops/domain";
 import { ChoosePlanSchema } from "@matops/validators";
 
+import { usedUpPacks } from "../class-limit";
 import { staffOf } from "../members";
 import {
   enabledPaymentMethods,
@@ -94,7 +95,24 @@ export const studentPlanRouter = {
             "Your membership is paused. Ask your gym to restore or change it.",
         });
       }
-      const current = covering.filter((m) => m.status === "active" && m.covers);
+      const covered = covering.filter((m) => m.status === "active" && m.covers);
+      const usedUp = await usedUpPacks(
+        ctx.db,
+        { personId, accountUserId: ctx.session.user.id },
+        covered.flatMap((m) =>
+          m.packClasses === null
+            ? []
+            : [
+                {
+                  id: m.assignmentId,
+                  limit: m.packClasses,
+                  from: m.month,
+                  until: m.nextPaymentOn,
+                },
+              ],
+        ),
+      );
+      const current = covered.filter((m) => !usedUp.has(m.assignmentId));
       const same = current.find((m) => m.planId === plan.id);
       if (same) return { assignmentId: same.assignmentId, created: false };
 
@@ -149,6 +167,12 @@ export const studentPlanRouter = {
           });
         }
       }
+      if (usedUp.size) {
+        await ctx.db
+          .update(accessAssignment)
+          .set({ status: "cancelled" })
+          .where(inArray(accessAssignment.id, [...usedUp]));
+      }
       for (const m of current) {
         await ctx.db
           .delete(membershipMonth)
@@ -162,6 +186,7 @@ export const studentPlanRouter = {
         userId: ctx.session.user.id,
         planId: plan.id,
         assigningEntityId: ctx.entity.id,
+        restore: false,
       });
       const assignment = await loadAssignment(ctx.db, done.id);
       const calendar = await membershipCalendar(ctx.db);
