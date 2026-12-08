@@ -10,6 +10,7 @@ const NEW_STUDENT = "u_jf_new";
 const WAIVE_STUDENT = "u_jf_waive";
 const RECORD_STUDENT = "u_jf_record";
 const PACK_STUDENT = "u_jf_pack";
+const CLAIM_CHANGE_STUDENT = "u_jf_claim_change";
 const NOV = "2026-11-01";
 
 describe("joining fee on a plan", () => {
@@ -25,6 +26,7 @@ describe("joining fee on a plan", () => {
   const manager = () => h.as(MANAGER, ACAD);
   const newStudent = () => h.as(NEW_STUDENT, ACAD);
   const packStudent = () => h.as(PACK_STUDENT, ACAD);
+  const claimChangeStudent = () => h.as(CLAIM_CHANGE_STUDENT, ACAD);
 
   beforeAll(async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -40,6 +42,7 @@ describe("joining fee on a plan", () => {
           { userId: WAIVE_STUDENT, role: "student", status: "active" },
           { userId: RECORD_STUDENT, role: "student", status: "active" },
           { userId: PACK_STUDENT, role: "student", status: "active" },
+          { userId: CLAIM_CHANGE_STUDENT, role: "student", status: "active" },
         ],
       },
     ]);
@@ -245,5 +248,58 @@ describe("joining fee on a plan", () => {
     const offer = options.plans.find((p) => p.id === planId);
     expect(offer?.joiningFeeMinor).toBeNull();
     expect(offer?.cardLink).toBe(true);
+  });
+
+  it("keeps the recorded joining fee on an existing claim when the plan fee changes before confirm", async () => {
+    const assignId = (
+      await owner().accessPlan.assign({
+        userId: CLAIM_CHANGE_STUDENT,
+        planId,
+        startsOn: "2026-11-03",
+      })
+    ).id;
+    const proof = await uploadProof(h, CLAIM_CHANGE_STUDENT, ACAD);
+    await claimChangeStudent().accessPlan.claimMonth({
+      assignmentId: assignId,
+      months: 2,
+      priceMinor: 15800,
+      currency: "EUR",
+      methodId: bankId,
+      proofFileId: proof,
+    });
+
+    await owner().accessPlan.setJoiningFee({
+      planId,
+      joiningFeeMinor: 3500,
+    });
+
+    try {
+      const claims = await owner().accessPlan.claims();
+      const row = claims.find((c) => c.assignmentId === assignId);
+      expect(row?.confirm.joiningFeeMinor).toBe(2000);
+      expect(row?.confirm.totalMinor).toBe(15800);
+
+      await owner().accessPlan.confirmClaim({
+        assignmentId: assignId,
+        month: row!.month,
+        expectedVersion: row!.version,
+        months: 3,
+      });
+
+      const purchases = (
+        await h.pg.query<{ total_minor: number; joining_fee_minor: number }>(
+          `SELECT total_minor, joining_fee_minor FROM membership_purchase WHERE assignment_id = $1 AND discarded_at IS NULL`,
+          [assignId],
+        )
+      ).rows;
+      expect(purchases).toEqual([
+        { total_minor: 22700, joining_fee_minor: 2000 },
+      ]);
+    } finally {
+      await owner().accessPlan.setJoiningFee({
+        planId,
+        joiningFeeMinor: 2000,
+      });
+    }
   });
 });

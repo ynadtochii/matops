@@ -121,7 +121,6 @@ import {
 } from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
 import {
-  confirmedMemberPersonIds,
   dropPurchaseMonths,
   hasPriorConfirmedMembership,
   paidAssignmentIds,
@@ -764,10 +763,10 @@ export const monthPaymentProcedures = {
             .select({ joiningFeeMinor: accessPlan.joiningFeeMinor })
             .from(accessPlan)
             .where(eq(accessPlan.id, assignment.planId));
-          if (
-            plan?.joiningFeeMinor &&
-            !(await hasPriorConfirmedMembership(ctx.db, assignment.personId))
-          ) {
+          const priorConfirmed = plan?.joiningFeeMinor
+            ? await hasPriorConfirmedMembership(ctx.db, assignment.personId)
+            : true;
+          if (joiningFeeDue(plan?.joiningFeeMinor, priorConfirmed) > 0) {
             throw new TRPCError({
               code: "BAD_REQUEST",
               message:
@@ -1058,7 +1057,6 @@ export const monthPaymentProcedures = {
         discountFromMonths: accessPlan.discountFromMonths,
         discountPercent: accessPlan.discountPercent,
         discountMonthMinor: accessPlan.discountMonthMinor,
-        planJoiningFeeMinor: accessPlan.joiningFeeMinor,
         packWeeks: accessPlan.packWeeks,
         personId: accessAssignment.personId,
         userId: accessAssignment.personId,
@@ -1115,9 +1113,6 @@ export const monthPaymentProcedures = {
           )
       : [];
     const anyConfirmed = new Set(confirmed.map((m) => m.assignmentId));
-    const confirmedPersons = await confirmedMemberPersonIds(ctx.db, [
-      ...new Set(rows.map((r) => r.personId)),
-    ]);
     const planPrices = rows.length
       ? await ctx.db
           .select({
@@ -1141,7 +1136,6 @@ export const monthPaymentProcedures = {
         purchaseCurrency,
         purchaseJoiningFeeMinor,
         purchaseJoiningFeeWaived,
-        planJoiningFeeMinor,
         startMonth,
         endMonth,
         periodAnchor,
@@ -1199,9 +1193,6 @@ export const monthPaymentProcedures = {
               currency: purchaseCurrency ?? currency ?? monthly?.currency,
               monthlyMinor: monthly?.priceMinor ?? null,
               joiningFeeMinor: purchaseJoiningFeeMinor ?? 0,
-              planJoiningFeeMinor: confirmedPersons.has(r.personId)
-                ? 0
-                : (planJoiningFeeMinor ?? 0),
               joiningFeeWaived: purchaseJoiningFeeWaived ?? false,
               rule: planRule({
                 discountFromMonths,
@@ -1693,6 +1684,10 @@ export const monthPaymentProcedures = {
       const firstMonth = moveStart ? startsOn : claimFirstMonth;
       const quote = await quotePurchase(ctx.db, assignment, months, firstMonth, {
         allowBelowMinimum: isOwner(ctx.orgMembership),
+        recordedJoiningFee: {
+          feeMinor: purchase?.joiningFeeMinor ?? 0,
+          waived: purchase?.joiningFeeWaived ?? false,
+        },
       });
       const payment = {
         paymentMethodId: held.paymentMethodId,

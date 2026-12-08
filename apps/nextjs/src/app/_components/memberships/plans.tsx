@@ -428,6 +428,13 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
   );
 }
 
+function parseMinorAmount(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === "") return null;
+  const parsed = Number(trimmed.replace(",", "."));
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) : NaN;
+}
+
 function EditPlanDialog({
   plan,
   methods,
@@ -495,13 +502,7 @@ function EditPlanDialog({
     nextKeepUntil,
   );
 
-  const trimmedJoining = joiningFee.trim();
-  const parsedJoining =
-    trimmedJoining === ""
-      ? null
-      : Number.isFinite(Number(trimmedJoining.replace(",", ".")))
-        ? Math.round(Number(trimmedJoining.replace(",", ".")) * 100)
-        : NaN;
+  const parsedJoining = parseMinorAmount(joiningFee);
   const joiningValid =
     parsedJoining === null ||
     (Number.isInteger(parsedJoining) && parsedJoining > 0);
@@ -587,12 +588,14 @@ function EditPlanDialog({
             }
             setError(null);
             setSaving(true);
+            let wrote = false;
             try {
               if (staffOnlyChanged) {
                 await setStaffOnlyMut.mutateAsync({
                   planId: plan.id,
                   staffOnly,
                 });
+                wrote = true;
               }
               if (saleDatesChanged) {
                 await setSaleDatesMut.mutateAsync({
@@ -600,12 +603,14 @@ function EditPlanDialog({
                   onSaleFrom: nextSaleFrom,
                   onSaleUntil: nextSaleUntil,
                 });
+                wrote = true;
               }
               if (keepUntilChanged) {
                 await setKeepUntilMut.mutateAsync({
                   planId: plan.id,
                   membersKeepUntil: nextKeepUntil,
                 });
+                wrote = true;
               }
               for (const change of methodChanges) {
                 await setPlanMethodMut.mutateAsync({
@@ -613,28 +618,29 @@ function EditPlanDialog({
                   methodId: change.methodId,
                   on: change.on,
                 });
+                wrote = true;
               }
               if (minPeriodsChanged) {
                 await setMinPeriodsMut.mutateAsync({
                   planId: plan.id,
                   minPeriods,
                 });
+                wrote = true;
               }
               if (joiningFeeChanged) {
                 await setJoiningFeeMut.mutateAsync({
                   planId: plan.id,
                   joiningFeeMinor: parsedJoining,
                 });
+                wrote = true;
               }
               if (classesChanged) {
                 await setClassLimitMut.mutateAsync({
                   planId: plan.id,
                   classesPerPeriod: parsedClasses,
                 });
+                wrote = true;
               }
-              await queryClient.invalidateQueries(
-                trpc.accessPlan.list.pathFilter(),
-              );
               toast.success("Plan updated");
               onOpenChange(false);
             } catch (err) {
@@ -642,6 +648,11 @@ function EditPlanDialog({
                 err instanceof Error ? err.message : "Couldn't save changes.",
               );
             } finally {
+              if (wrote) {
+                await queryClient.invalidateQueries(
+                  trpc.accessPlan.list.pathFilter(),
+                );
+              }
               setSaving(false);
             }
           }}
@@ -1504,11 +1515,10 @@ export function NewPlanDialog({
               : null;
             setDiscountProblemText(problem);
             if (problem) return;
-            const typedJoining = joiningFee.trim();
+            const parsedJoining =
+              owner && !pack ? parseMinorAmount(joiningFee) : null;
             const joiningFeeMinor =
-              owner && !pack && typedJoining !== ""
-                ? Math.round(parseFloat(typedJoining.replace(",", ".")) * 100)
-                : undefined;
+              parsedJoining !== null ? parsedJoining : undefined;
             const parsed = CreateAccessPlanSchema.safeParse({
               name,
               description,

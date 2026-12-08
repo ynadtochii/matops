@@ -189,7 +189,11 @@ export async function quotePurchase(
   assignment: Assignment,
   months: number,
   currentMonth: MonthKey,
-  opts?: { waiveJoiningFee?: boolean; allowBelowMinimum?: boolean },
+  opts?: {
+    waiveJoiningFee?: boolean;
+    allowBelowMinimum?: boolean;
+    recordedJoiningFee?: { feeMinor: number; waived: boolean };
+  },
 ) {
   const taken = await takenMonths(db, [assignment.id], currentMonth);
   const firstMonth = upfrontStart(
@@ -233,12 +237,19 @@ export async function quotePurchase(
     });
   }
   const rule = plan ? planRule(plan) : null;
-  const priorConfirmed = plan?.joiningFeeMinor
-    ? await hasPriorConfirmedMembership(db, assignment.personId)
-    : false;
-  const standardFee = joiningFeeDue(plan?.joiningFeeMinor, priorConfirmed);
-  const joiningFeeWaived = Boolean(opts?.waiveJoiningFee && standardFee > 0);
-  const feeMinor = joiningFeeWaived ? 0 : standardFee;
+  let joiningFeeWaived: boolean;
+  let feeMinor: number;
+  if (opts?.recordedJoiningFee) {
+    joiningFeeWaived = opts.recordedJoiningFee.waived;
+    feeMinor = opts.recordedJoiningFee.feeMinor;
+  } else {
+    const priorConfirmed = plan?.joiningFeeMinor
+      ? await hasPriorConfirmedMembership(db, assignment.personId)
+      : false;
+    const standardFee = joiningFeeDue(plan?.joiningFeeMinor, priorConfirmed);
+    joiningFeeWaived = Boolean(opts?.waiveJoiningFee && standardFee > 0);
+    feeMinor = joiningFeeWaived ? 0 : standardFee;
+  }
   return {
     firstMonth,
     covered,

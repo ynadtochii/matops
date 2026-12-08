@@ -11,7 +11,6 @@ import {
   formatMoney,
   paymentBreakdown,
   periodsLabel,
-  perPeriodLabel,
 } from "@matops/domain";
 import { cn } from "@matops/ui";
 import { Badge } from "@matops/ui/badge";
@@ -30,6 +29,7 @@ import { Eyebrow, LIST, SectionHeading } from "../primitives";
 import { SkeletonRows } from "../skeletons";
 import { ErrorState } from "../states";
 import { ConfirmClaimDialog } from "./confirm-claim";
+import { PaymentBreakdownList } from "./payment-breakdown-list";
 
 export function useToCheckCount(enabled: boolean) {
   const trpc = useTRPC();
@@ -275,60 +275,28 @@ function ClaimsWaiting() {
 
                 <CollapsibleContent className="border-border border-t px-4 pt-3 pb-4 pl-10">
                   <div className="flex flex-col gap-3">
-                    {totalMinor !== null && (
-                      <dl className="bg-surface-1 flex max-w-md flex-col gap-1.5 rounded-md p-3 text-sm tabular-nums">
-                        {breakdown ? (
-                          <>
-                            <div className="flex items-center justify-between gap-4">
-                              <dt className="text-muted-foreground">
-                                {periodsLabel(months, weeks)}
-                                {c.confirm.monthlyMinor !== null && (
-                                  <>
-                                    {" "}
-                                    (
-                                    {formatMoney(
-                                      c.confirm.monthlyMinor,
-                                      currency,
-                                    )}{" "}
-                                    {perPeriodLabel(weeks)})
-                                  </>
-                                )}
-                              </dt>
-                              <dd>
-                                {formatMoney(breakdown.fullMinor, currency)}
-                              </dd>
-                            </div>
-                            {breakdown.savingMinor > 0 && (
-                              <div className="flex items-center justify-between gap-4">
-                                <dt className="text-success">
-                                  Pay ahead discount
-                                </dt>
-                                <dd className="text-success">
-                                  −{formatMoney(breakdown.savingMinor, currency)}
-                                </dd>
-                              </div>
-                            )}
-                            {breakdown.joiningFeeMinor > 0 && (
-                              <div className="flex items-center justify-between gap-4">
-                                <dt className="text-muted-foreground">
-                                  Joining fee (one-time)
-                                </dt>
-                                <dd>
-                                  {formatMoney(
-                                    breakdown.joiningFeeMinor,
-                                    currency,
-                                  )}
-                                </dd>
-                              </div>
-                            )}
-                          </>
-                        ) : null}
-                        <div className="border-border mt-1 flex items-center justify-between gap-4 border-t pt-1.5 font-semibold">
-                          <dt>Total</dt>
-                          <dd>{formatMoney(totalMinor, currency)}</dd>
-                        </div>
-                      </dl>
-                    )}
+                    {totalMinor !== null &&
+                      (breakdown ? (
+                        <PaymentBreakdownList
+                          periods={months}
+                          periodWeeks={weeks}
+                          monthlyMinor={c.confirm.monthlyMinor}
+                          fullMinor={breakdown.fullMinor}
+                          savingMinor={breakdown.savingMinor}
+                          joiningFeeMinor={breakdown.joiningFeeMinor}
+                          joiningFeeWaived={c.confirm.joiningFeeWaived}
+                          totalMinor={totalMinor}
+                          currency={currency}
+                          className="bg-surface-1 flex max-w-md flex-col gap-1.5 rounded-md p-3 text-sm tabular-nums"
+                        />
+                      ) : (
+                        <dl className="bg-surface-1 flex max-w-md flex-col gap-1.5 rounded-md p-3 text-sm tabular-nums">
+                          <div className="flex items-center justify-between gap-4 font-semibold">
+                            <dt>Total</dt>
+                            <dd>{formatMoney(totalMinor, currency)}</dd>
+                          </div>
+                        </dl>
+                      ))}
 
                     <div className="flex flex-col gap-1">
                       {methodSummary && (

@@ -6,6 +6,7 @@ import {
 } from "@matops/db/schema";
 import {
   choosablePlans,
+  joiningFeeDue,
   localDateISO,
   monthOf,
   rowForMonth,
@@ -58,13 +59,13 @@ export async function loadChoosablePlans(
     .from(accessPlanPrice);
   const methods = await enabledPaymentMethods(db);
 
+  const priorConfirmed = opts?.joiningFeeApplies === false;
   const offers = plans.map((p) => {
     const current = rowForMonth(
       prices.filter((row) => row.planId === p.id),
       month,
     );
-    const feeApplies =
-      opts?.joiningFeeApplies !== false && (p.joiningFeeMinor ?? 0) > 0;
+    const feeApplies = joiningFeeDue(p.joiningFeeMinor, priorConfirmed) > 0;
     return {
       id: p.id,
       name: p.name,
@@ -88,8 +89,8 @@ export async function loadChoosablePlans(
   });
   return choosablePlans(offers, { entityId, today }).map((p) => {
     const plan = plans.find((row) => row.id === p.id);
-    const joiningFeeMinor =
-      opts?.joiningFeeApplies === false ? null : (plan?.joiningFeeMinor ?? null);
+    const fee = joiningFeeDue(plan?.joiningFeeMinor, priorConfirmed);
+    const joiningFeeMinor = fee > 0 ? fee : null;
     return {
       id: p.id,
       name: p.name,

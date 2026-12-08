@@ -14,7 +14,6 @@ import {
   periodLastDay,
   periodsFrom,
   periodsLabel,
-  perPeriodLabel,
 } from "@matops/domain";
 import { Button } from "@matops/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@matops/ui/dialog";
@@ -27,6 +26,7 @@ import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
 import { useOrganization } from "../entity";
+import { PaymentBreakdownList } from "./payment-breakdown-list";
 
 type Claim = RouterOutputs["accessPlan"]["claims"][number];
 
@@ -76,17 +76,13 @@ export function ConfirmClaimDialog({
     : defaults.schedule;
   const first = defaults.startEditable ? startsOn : claim.month;
   const last = startValid ? periodsFrom(first, schedule, months).at(-1) : null;
-  const baseJoiningFee =
-    defaults.joiningFeeMinor > 0
-      ? defaults.joiningFeeMinor
-      : defaults.planJoiningFeeMinor;
   const breakdown =
     defaults.monthlyMinor !== null
       ? paymentBreakdown(
           defaults.monthlyMinor,
           defaults.rule,
           months,
-          baseJoiningFee,
+          defaults.joiningFeeMinor,
         )
       : null;
   const expected =
@@ -181,43 +177,18 @@ export function ConfirmClaimDialog({
                 {paysLabel(paymentDayLabel(first), schedule.periodWeeks)}.
               </p>
               {breakdown ? (
-                <dl className="border-border flex flex-col gap-1.5 border-t pt-2 tabular-nums">
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-muted-foreground">
-                      {periodsLabel(months, schedule.periodWeeks)}
-                      {defaults.monthlyMinor !== null && (
-                        <>
-                          {" "}
-                          ({formatMoney(defaults.monthlyMinor, currency)}{" "}
-                          {perPeriodLabel(schedule.periodWeeks)})
-                        </>
-                      )}
-                    </dt>
-                    <dd>{formatMoney(breakdown.fullMinor, currency)}</dd>
-                  </div>
-                  {breakdown.savingMinor > 0 && (
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-success">Pay ahead discount</dt>
-                      <dd className="text-success">
-                        −{formatMoney(breakdown.savingMinor, currency)}
-                      </dd>
-                    </div>
-                  )}
-                  {baseJoiningFee > 0 && (
-                    <div className="flex items-center justify-between gap-3">
-                      <dt className="text-muted-foreground">
-                        Joining fee (one-time)
-                      </dt>
-                      <dd>{formatMoney(baseJoiningFee, currency)}</dd>
-                    </div>
-                  )}
-                  {expected !== null && (
-                    <div className="border-border mt-1 flex items-center justify-between gap-3 border-t pt-1.5 font-semibold">
-                      <dt>Total</dt>
-                      <dd>{formatMoney(expected, currency)}</dd>
-                    </div>
-                  )}
-                </dl>
+                <PaymentBreakdownList
+                  periods={months}
+                  periodWeeks={schedule.periodWeeks}
+                  monthlyMinor={defaults.monthlyMinor}
+                  fullMinor={breakdown.fullMinor}
+                  savingMinor={breakdown.savingMinor}
+                  joiningFeeMinor={defaults.joiningFeeMinor}
+                  joiningFeeWaived={defaults.joiningFeeWaived}
+                  totalMinor={expected}
+                  currency={currency}
+                  className="border-border flex flex-col gap-1.5 border-t pt-2 tabular-nums"
+                />
               ) : (
                 expected !== null && (
                   <p>

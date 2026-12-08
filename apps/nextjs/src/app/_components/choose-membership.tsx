@@ -50,6 +50,7 @@ import { Textarea } from "@matops/ui/textarea";
 import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
+import { PaymentBreakdownList } from "./memberships/payment-breakdown-list";
 import { useEntity } from "./entity";
 import { useReceiptUpload } from "./file-upload";
 import { CARD, METHOD_ICONS } from "./payment-method-icons";
@@ -467,36 +468,17 @@ function PayStep({
           (quote.joiningFeeMinor > 0 ||
             months > 1 ||
             quote.savingMinor > 0) && (
-            <dl className="bg-surface-1 flex flex-col gap-1.5 rounded-md p-3 text-sm tabular-nums">
-              <div className="flex items-center justify-between gap-3">
-                <dt className="text-muted-foreground">
-                  {periodsLabel(months, weeks)} (
-                  {formatMoney(upfront.monthlyMinor, upfront.currency)}{" "}
-                  {perPeriodLabel(weeks)})
-                </dt>
-                <dd>{formatMoney(quote.fullMinor, upfront.currency)}</dd>
-              </div>
-              {quote.savingMinor > 0 && (
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-success">Pay ahead discount</dt>
-                  <dd className="text-success">
-                    −{formatMoney(quote.savingMinor, upfront.currency)}
-                  </dd>
-                </div>
-              )}
-              {quote.joiningFeeMinor > 0 && (
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-muted-foreground">
-                    Joining fee (one-time)
-                  </dt>
-                  <dd>{formatMoney(quote.joiningFeeMinor, upfront.currency)}</dd>
-                </div>
-              )}
-              <div className="border-border mt-1 flex items-center justify-between gap-3 border-t pt-1.5 font-semibold">
-                <dt>Total due</dt>
-                <dd>{formatMoney(quote.totalMinor, upfront.currency)}</dd>
-              </div>
-            </dl>
+            <PaymentBreakdownList
+              periods={months}
+              periodWeeks={weeks}
+              monthlyMinor={upfront.monthlyMinor}
+              fullMinor={quote.fullMinor}
+              savingMinor={quote.savingMinor}
+              joiningFeeMinor={quote.joiningFeeMinor}
+              totalMinor={quote.totalMinor}
+              totalLabel="Total due"
+              currency={upfront.currency}
+            />
           )}
         <p className="text-muted-foreground border-border border-t pt-3 text-sm">
           {extend

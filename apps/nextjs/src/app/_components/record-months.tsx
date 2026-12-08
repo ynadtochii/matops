@@ -30,6 +30,7 @@ import { Textarea } from "@matops/ui/textarea";
 import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
+import { PaymentBreakdownList } from "./memberships/payment-breakdown-list";
 import { useOrganization } from "./entity";
 
 type Held = RouterOutputs["accessPlan"]["forUser"][number];
@@ -198,36 +199,17 @@ export function RecordMonthsDialog({
           )}
           {quote &&
             (held.joiningFeeMinor > 0 ? (
-              <dl className="bg-surface-1 flex flex-col gap-1 rounded-md p-3 text-sm tabular-nums">
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-muted-foreground">
-                    {periodsLabel(count, weeks)}
-                  </dt>
-                  <dd>{formatMoney(quote.fullMinor, currency)}</dd>
-                </div>
-                {quote.savingMinor > 0 && (
-                  <div className="flex items-center justify-between gap-3">
-                    <dt className="text-success">Pay ahead discount</dt>
-                    <dd className="text-success">
-                      −{formatMoney(quote.savingMinor, currency)}
-                    </dd>
-                  </div>
-                )}
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="text-muted-foreground">
-                    Joining fee (one-time)
-                  </dt>
-                  <dd>
-                    {waiveJoiningFee
-                      ? "Waived"
-                      : formatMoney(held.joiningFeeMinor, currency)}
-                  </dd>
-                </div>
-                <div className="border-border mt-1 flex items-center justify-between gap-3 border-t pt-1 font-semibold">
-                  <dt>Total</dt>
-                  <dd>{formatMoney(quote.totalMinor, currency)}</dd>
-                </div>
-              </dl>
+              <PaymentBreakdownList
+                periods={count}
+                periodWeeks={weeks}
+                fullMinor={quote.fullMinor}
+                savingMinor={quote.savingMinor}
+                joiningFeeMinor={held.joiningFeeMinor}
+                joiningFeeWaived={waiveJoiningFee}
+                totalMinor={quote.totalMinor}
+                currency={currency}
+                className="bg-surface-1 flex flex-col gap-1 rounded-md p-3 text-sm tabular-nums"
+              />
             ) : (
               <p className="bg-surface-1 rounded-md p-3 text-sm">
                 {weeks && !pack ? `${periodsLabel(count, weeks)}. ` : ""}
