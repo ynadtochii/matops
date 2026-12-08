@@ -42,6 +42,7 @@ import {
   SetAccessPlanPriceSchema,
   SetPlanClassLimitSchema,
   SetPlanDiscountSchema,
+  SetPlanJoiningFeeSchema,
   SetPlanKeepUntilSchema,
   SetPlanMethodSchema,
   SetPlanMinPeriodsSchema,
@@ -76,7 +77,7 @@ function requirePeriodPlan(plan: PlanRow) {
   if (plan.kind === "pack") {
     throw new TRPCError({
       code: "BAD_REQUEST",
-      message: "A class pack has no discount, minimum or class limit.",
+      message: "A class pack has no discount, minimum, class limit or joining fee.",
     });
   }
 }
@@ -332,6 +333,7 @@ export const planCatalogProcedures = {
         staffOnly: p.staffOnly,
         discount: planRule(p),
         minPeriods: p.minPeriods,
+        joiningFeeMinor: p.joiningFeeMinor,
         classesPerPeriod: p.classesPerPeriod,
         onSaleFrom: p.onSaleFrom,
         onSaleUntil: p.onSaleUntil,
@@ -376,6 +378,12 @@ export const planCatalogProcedures = {
           message: "Only the owner sets a minimum.",
         });
       }
+      if (input.joiningFeeMinor !== undefined && !isOwner(ctx.orgMembership)) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the owner sets a joining fee.",
+        });
+      }
       if (input.pack && !isOwner(ctx.orgMembership)) {
         throw new TRPCError({
           code: "FORBIDDEN",
@@ -394,6 +402,7 @@ export const planCatalogProcedures = {
           discountPercent: input.discount?.percent ?? null,
           discountMonthMinor: input.discount?.monthMinor ?? null,
           minPeriods: input.minPeriods,
+          joiningFeeMinor: input.joiningFeeMinor ?? null,
           kind: input.pack ? "pack" : "period",
           packClasses: input.pack?.classes ?? null,
           packWeeks: input.pack?.weeks ?? null,
@@ -589,6 +598,24 @@ export const planCatalogProcedures = {
       await ctx.db
         .update(accessPlan)
         .set({ minPeriods: input.minPeriods })
+        .where(eq(accessPlan.id, input.planId));
+      return { ok: true as const };
+    }),
+
+  setJoiningFee: organizationOwnerProcedure
+    .input(SetPlanJoiningFeeSchema)
+    .mutation(async ({ ctx, input }) => {
+      const plan = await loadPlan(ctx.db, input.planId);
+      requirePeriodPlan(plan);
+      if (input.joiningFeeMinor !== null && plan.priceMinor === null) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Give the plan a price before a joining fee.",
+        });
+      }
+      await ctx.db
+        .update(accessPlan)
+        .set({ joiningFeeMinor: input.joiningFeeMinor })
         .where(eq(accessPlan.id, input.planId));
       return { ok: true as const };
     }),

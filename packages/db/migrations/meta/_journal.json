@@ -218,6 +218,13 @@
       "when": 1796407090178,
       "tag": "0030_plan_sale_dates",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796681393667,
+      "tag": "0031_joining_fee",
+      "breakpoints": true
     }
   ]
 }

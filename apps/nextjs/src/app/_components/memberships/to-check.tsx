@@ -3,11 +3,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ExternalLink, FileText } from "lucide-react";
 
-import { entityHref, formatDay, formatMoney } from "@matops/domain";
+import {
+  entityHref,
+  formatDay,
+  formatMoney,
+  paymentBreakdown,
+  periodsLabel,
+  perPeriodLabel,
+} from "@matops/domain";
 import { cn } from "@matops/ui";
 import { Badge } from "@matops/ui/badge";
 import { Button } from "@matops/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@matops/ui/collapsible";
 import { FOCUS_RING } from "@matops/ui/motion";
 import { toast } from "@matops/ui/toast";
 
@@ -180,64 +193,170 @@ function ClaimsWaiting() {
           const busy =
             reject.isPending &&
             reject.variables.assignmentId === c.assignmentId;
+          const weeks = c.confirm.schedule.periodWeeks;
+          const months = c.confirm.months;
+          const currency = c.confirm.currency ?? "EUR";
+          const breakdown =
+            c.confirm.monthlyMinor !== null
+              ? paymentBreakdown(
+                  c.confirm.monthlyMinor,
+                  c.confirm.rule,
+                  months,
+                  c.confirm.joiningFeeMinor,
+                )
+              : null;
+          const totalMinor = c.confirm.totalMinor ?? breakdown?.totalMinor ?? null;
+          const rangeLabel =
+            c.purchase && c.purchase.months > 1
+              ? `${formatDay(c.month)} to ${c.purchase.lastMonthLabel}`
+              : c.monthLabel;
+          const methodSummary = c.cashPaidToName
+            ? `Cash, paid to ${c.cashPaidToName}${
+                c.cashPaidOn
+                  ? ` on ${dateFmt.format(new Date(`${c.cashPaidOn}T12:00:00`))}`
+                  : ""
+              }`
+            : c.methodLabel;
           return (
-            <li
-              key={`${c.assignmentId}:${c.month}`}
-              className="flex min-h-11 flex-wrap items-center gap-3 px-4 py-3"
-            >
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate font-medium">{c.name}</span>
-                <span className="text-muted-foreground truncate text-sm">
-                  {c.planName} ·{" "}
-                  {c.purchase
-                    ? `${c.purchase.months} months, ${c.monthLabel} to ${c.purchase.lastMonthLabel} · ${formatMoney(c.purchase.totalMinor, c.purchase.currency)}`
-                    : c.monthLabel}
-                </span>
-                {(c.methodLabel ?? c.cashPaidToName) && (
-                  <span className="text-foreground-secondary text-sm">
-                    {c.cashPaidToName
-                      ? `Cash, paid to ${c.cashPaidToName}${
-                          c.cashPaidOn
-                            ? ` on ${dateFmt.format(new Date(`${c.cashPaidOn}T12:00:00`))}`
-                            : ""
-                        }`
-                      : c.methodLabel}
-                  </span>
-                )}
-                {c.hasProof && (
-                  <ProofLink assignmentId={c.assignmentId} month={c.month} />
-                )}
-                {c.note && (
-                  <span className="text-muted-foreground text-sm whitespace-pre-wrap">
-                    “{c.note}”
-                  </span>
-                )}
-                {c.reportedAt && !c.cashPaidOn && (
-                  <span className="text-muted-foreground text-xs tabular-nums">
-                    Said they paid on {dateFmt.format(new Date(c.reportedAt))}
-                  </span>
-                )}
-              </div>
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={() => setConfirming(`${c.assignmentId}:${c.month}`)}
-              >
-                {c.cashPaidToName ? "Cash received" : "Confirm"}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() =>
-                  reject.mutate({
-                    assignmentId: c.assignmentId,
-                    month: c.month,
-                  })
-                }
-              >
-                Reject
-              </Button>
+            <li key={`${c.assignmentId}:${c.month}`}>
+              <Collapsible className="group">
+                <div className="flex min-h-11 flex-wrap items-center gap-3 px-4 py-3">
+                  <CollapsibleTrigger asChild>
+                    <button
+                      type="button"
+                      className={cn(
+                        FOCUS_RING,
+                        "flex min-w-0 flex-1 items-center gap-2.5 rounded-sm text-left",
+                      )}
+                    >
+                      <ChevronDown
+                        className="text-muted-foreground size-4 shrink-0 transition-transform duration-150 group-data-[state=open]:rotate-180"
+                        aria-hidden
+                      />
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className="truncate font-medium">{c.name}</span>
+                        <span className="text-muted-foreground truncate text-sm">
+                          {c.planName} · {rangeLabel}
+                          {methodSummary ? ` · ${methodSummary}` : ""}
+                        </span>
+                      </span>
+                      {totalMinor !== null && (
+                        <span className="shrink-0 font-semibold whitespace-nowrap tabular-nums">
+                          {formatMoney(totalMinor, currency)}
+                        </span>
+                      )}
+                    </button>
+                  </CollapsibleTrigger>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        setConfirming(`${c.assignmentId}:${c.month}`)
+                      }
+                    >
+                      {c.cashPaidToName ? "Cash received" : "Confirm"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        reject.mutate({
+                          assignmentId: c.assignmentId,
+                          month: c.month,
+                        })
+                      }
+                    >
+                      Reject
+                    </Button>
+                  </div>
+                </div>
+
+                <CollapsibleContent className="border-border border-t px-4 pt-3 pb-4 pl-10">
+                  <div className="flex flex-col gap-3">
+                    {totalMinor !== null && (
+                      <dl className="bg-surface-1 flex max-w-md flex-col gap-1.5 rounded-md p-3 text-sm tabular-nums">
+                        {breakdown ? (
+                          <>
+                            <div className="flex items-center justify-between gap-4">
+                              <dt className="text-muted-foreground">
+                                {periodsLabel(months, weeks)}
+                                {c.confirm.monthlyMinor !== null && (
+                                  <>
+                                    {" "}
+                                    (
+                                    {formatMoney(
+                                      c.confirm.monthlyMinor,
+                                      currency,
+                                    )}{" "}
+                                    {perPeriodLabel(weeks)})
+                                  </>
+                                )}
+                              </dt>
+                              <dd>
+                                {formatMoney(breakdown.fullMinor, currency)}
+                              </dd>
+                            </div>
+                            {breakdown.savingMinor > 0 && (
+                              <div className="flex items-center justify-between gap-4">
+                                <dt className="text-success">
+                                  Pay ahead discount
+                                </dt>
+                                <dd className="text-success">
+                                  −{formatMoney(breakdown.savingMinor, currency)}
+                                </dd>
+                              </div>
+                            )}
+                            {breakdown.joiningFeeMinor > 0 && (
+                              <div className="flex items-center justify-between gap-4">
+                                <dt className="text-muted-foreground">
+                                  Joining fee (one-time)
+                                </dt>
+                                <dd>
+                                  {formatMoney(
+                                    breakdown.joiningFeeMinor,
+                                    currency,
+                                  )}
+                                </dd>
+                              </div>
+                            )}
+                          </>
+                        ) : null}
+                        <div className="border-border mt-1 flex items-center justify-between gap-4 border-t pt-1.5 font-semibold">
+                          <dt>Total</dt>
+                          <dd>{formatMoney(totalMinor, currency)}</dd>
+                        </div>
+                      </dl>
+                    )}
+
+                    <div className="flex flex-col gap-1">
+                      {methodSummary && (
+                        <span className="text-foreground-secondary text-sm">
+                          {methodSummary}
+                        </span>
+                      )}
+                      {c.hasProof && (
+                        <ProofLink
+                          assignmentId={c.assignmentId}
+                          month={c.month}
+                        />
+                      )}
+                      {c.note && (
+                        <span className="text-muted-foreground text-sm whitespace-pre-wrap">
+                          “{c.note}”
+                        </span>
+                      )}
+                      {c.reportedAt && !c.cashPaidOn && (
+                        <span className="text-muted-foreground text-xs tabular-nums">
+                          Said they paid on{" "}
+                          {dateFmt.format(new Date(c.reportedAt))}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
             </li>
           );
         })}
@@ -267,8 +386,8 @@ function ProofLink({
   return (
     <Button
       size="sm"
-      variant="ghost"
-      className="self-start px-0"
+      variant="outline"
+      className="border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary mt-1 self-start"
       busy={open.isPending}
       onClick={() => {
         const tab = window.open("about:blank", "_blank");
@@ -288,7 +407,9 @@ function ProofLink({
         );
       }}
     >
+      <FileText className="size-3.5" aria-hidden />
       View proof
+      <ExternalLink className="size-3 opacity-75" aria-hidden />
     </Button>
   );
 }

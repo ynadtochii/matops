@@ -14,15 +14,16 @@ import {
   fitWithin,
   formatDay,
   formatMoney,
+  joiningFeeLabel,
   minimumPeriodsLabel,
   packClassesLeftText,
   packLabel,
+  paymentBreakdown,
   paymentMethodUsesReference,
   paysLabel,
   periodsLabel,
   perPeriodLabel,
   upfrontHint,
-  upfrontTotal,
 } from "@matops/domain";
 
 import { useToast } from "~/components/toast";
@@ -339,6 +340,26 @@ function PlanPicker({
                 {`${minimumPeriodsLabel(plan.minPeriods, periodWeeks)} on the first payment`}
               </Txt>
             ) : null}
+            {plan.amount && plan.joiningFeeMinor ? (
+              <Txt size={14}>
+                {joiningFeeLabel(plan.joiningFeeMinor, plan.amount.currency)}
+              </Txt>
+            ) : null}
+            {plan.amount &&
+            !plan.pack &&
+            (plan.minPeriods > 1 || Boolean(plan.joiningFeeMinor)) ? (
+              <Muted>
+                {`First payment: ${formatMoney(
+                  paymentBreakdown(
+                    plan.amount.priceMinor,
+                    plan.discount,
+                    plan.minPeriods,
+                    plan.joiningFeeMinor ?? 0,
+                  ).totalMinor,
+                  plan.amount.currency,
+                )}`}
+              </Muted>
+            ) : null}
             <Button
               label={plan.name === current ? "Keep this plan" : "Choose"}
               variant={plan.name === current ? "outline" : "primary"}
@@ -375,15 +396,22 @@ function PayStep({
   const upfront = membership.upfront;
   const weeks = membership.periodWeeks;
   const minMonths = upfront?.minMonths ?? 1;
+  const joiningFeeMinor = upfront?.joiningFeeMinor ?? 0;
   const [months, setMonths] = useState(minMonths);
   const quote = upfront
-    ? upfrontTotal(upfront.monthlyMinor, upfront.rule, months)
+    ? paymentBreakdown(
+        upfront.monthlyMinor,
+        upfront.rule,
+        months,
+        joiningFeeMinor,
+      )
     : null;
   const hint = upfront
     ? upfrontHint(upfront.monthlyMinor, upfront.rule, months)
     : null;
   const firstMonth = upfront?.firstMonth ?? membership.month;
-  const ahead = months > 1 || firstMonth !== membership.month;
+  const ahead =
+    months > 1 || firstMonth !== membership.month || joiningFeeMinor > 0;
   const amount: Money | null =
     upfront && quote
       ? { priceMinor: quote.totalMinor, currency: upfront.currency }
@@ -428,7 +456,11 @@ function PayStep({
               ? "Booking opens once this period is paid. You can leave and come back at any time."
               : (membership.warning?.headline ??
                 "Pay this period to keep booking.")}
-          {ahead ? " Pay ahead by cash or bank transfer." : ""}
+          {joiningFeeMinor > 0
+            ? " Choose a payment method below for your first payment."
+            : ahead
+              ? " Choose a payment method below to pay ahead."
+              : ""}
           {membership.endNotice ? ` ${membership.endNotice}` : ""}
         </Muted>
       </Stack>
@@ -488,10 +520,78 @@ function PayStep({
           {months > 1 && lastDayLabel ? (
             <Muted>{`${upfront.firstMonthLabel} to ${lastDayLabel}`}</Muted>
           ) : null}
-          {quote && quote.savingMinor > 0 ? (
-            <Txt size={14} tone="success">
-              {`You save ${formatMoney(quote.savingMinor, upfront.currency)}.`}
-            </Txt>
+          {quote &&
+          (quote.joiningFeeMinor > 0 ||
+            months > 1 ||
+            quote.savingMinor > 0) ? (
+            <View
+              style={{
+                borderTopWidth: 1,
+                borderTopColor: t.border,
+                paddingTop: 10,
+                gap: 6,
+              }}
+            >
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  gap: 12,
+                }}
+              >
+                <Muted>{periodsLabel(months, weeks)}</Muted>
+                <Txt size={14} tabular>
+                  {formatMoney(quote.fullMinor, upfront.currency)}
+                </Txt>
+              </View>
+              {quote.savingMinor > 0 ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <Txt size={14} tone="success">
+                    Pay ahead discount
+                  </Txt>
+                  <Txt size={14} tone="success" tabular>
+                    {`−${formatMoney(quote.savingMinor, upfront.currency)}`}
+                  </Txt>
+                </View>
+              ) : null}
+              {quote.joiningFeeMinor > 0 ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    justifyContent: "space-between",
+                    gap: 12,
+                  }}
+                >
+                  <Muted>Joining fee (one-time)</Muted>
+                  <Txt size={14} tabular>
+                    {formatMoney(quote.joiningFeeMinor, upfront.currency)}
+                  </Txt>
+                </View>
+              ) : null}
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  borderTopWidth: 1,
+                  borderTopColor: t.border,
+                  paddingTop: 6,
+                }}
+              >
+                <Txt size={15} weight={600}>
+                  Total due
+                </Txt>
+                <Txt size={15} weight={600} tabular>
+                  {formatMoney(quote.totalMinor, upfront.currency)}
+                </Txt>
+              </View>
+            </View>
           ) : null}
           {hint ? (
             <Muted>

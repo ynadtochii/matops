@@ -13,6 +13,7 @@ import {
   formatDay,
   formatMoney,
   formatMonth,
+  keepUntilDateProblem,
   MAX_CLASSES_PER_PERIOD,
   MAX_PACK_WEEKS,
   MAX_UPFRONT_MONTHS,
@@ -184,41 +185,23 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
   const queryClient = useQueryClient();
   const invalidate = () =>
     queryClient.invalidateQueries(trpc.accessPlan.list.pathFilter());
-  const staffOnly = useMutation(
-    trpc.accessPlan.setStaffOnly.mutationOptions({
-      onSuccess: invalidate,
-      onError: (e) => toast.error(e.message),
-    }),
-  );
-  const planMethod = useMutation(
-    trpc.accessPlan.setPlanMethod.mutationOptions({
-      onSettled: invalidate,
-      onError: (e) => toast.error(e.message || "Couldn't save that."),
-    }),
-  );
   const archive = useMutation(
     trpc.accessPlan.archive.mutationOptions({
       onSuccess: invalidate,
       onError: (e) => toast.error(e.message),
     }),
   );
-  const minPeriods = useMutation(
-    trpc.accessPlan.setMinPeriods.mutationOptions({
-      onSuccess: invalidate,
-      onError: (e) => toast.error(e.message || "Couldn't save that."),
-    }),
-  );
+  const [editing, setEditing] = useState(false);
   const [pricing, setPricing] = useState(false);
   const [linking, setLinking] = useState(false);
   const [discounting, setDiscounting] = useState(false);
   const priced = plan.priceMinor !== null && plan.currency;
-  const switchId = `plan-open-${plan.id}`;
   const methodsOn = methods.filter((m) => !plan.methodsOff.includes(m.id));
   const noWayToPay =
     !plan.archived &&
     priced &&
     !plan.staffOnly &&
-    (!plan.paymentLinkUrl || plan.pack) &&
+    (!plan.paymentLinkUrl || plan.pack || Boolean(plan.joiningFeeMinor)) &&
     methodsOn.length === 0;
 
   return (
@@ -228,6 +211,14 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
         plan.archived && "opacity-60",
       )}
     >
+      {editing && (
+        <EditPlanDialog
+          plan={plan}
+          methods={methods}
+          owner={owner}
+          onOpenChange={setEditing}
+        />
+      )}
       <PriceDialog
         plan={plan}
         owner={owner}
@@ -275,6 +266,15 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
           {!plan.archived && plan.gaps.missing > 0 && (
             <Reconcile planId={plan.id} missing={plan.gaps.missing} />
           )}
+          {!plan.archived && (owner || priced) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setEditing(true)}
+            >
+              Edit
+            </Button>
+          )}
           {!plan.archived && (
             <Button
               size="sm"
@@ -298,11 +298,18 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {owner && !plan.archived && priced && !plan.pack && (
-                <DropdownMenuItem onSelect={() => setLinking(true)}>
-                  {plan.paymentLinkUrl
-                    ? "Change card payment link"
-                    : "Add card payment link"}
-                </DropdownMenuItem>
+                <>
+                  <DropdownMenuItem onSelect={() => setDiscounting(true)}>
+                    {plan.discount
+                      ? "Change pay ahead discount"
+                      : "Add pay ahead discount"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setLinking(true)}>
+                    {plan.paymentLinkUrl
+                      ? "Change card payment link"
+                      : "Add card payment link"}
+                  </DropdownMenuItem>
+                </>
               )}
               <DropdownMenuItem
                 onSelect={() =>
@@ -317,61 +324,22 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
       </div>
 
       {!plan.archived && (
-        <dl className="grid gap-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center">
+        <dl className="grid gap-2.5 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] sm:items-baseline">
           <dt className="text-muted-foreground">Students</dt>
-          <dd className="flex items-center gap-2">
-            <Switch
-              id={switchId}
-              checked={!plan.staffOnly}
-              disabled={staffOnly.isPending || !priced}
-              onCheckedChange={(open) =>
-                staffOnly.mutate({ planId: plan.id, staffOnly: !open })
-              }
-            />
-            <label htmlFor={switchId} className="cursor-pointer">
-              {!priced
-                ? "Add a price so students can choose it"
-                : plan.staffOnly
-                  ? "Hidden. Staff assign it from a student's profile"
-                  : "Students can choose this plan"}
-            </label>
+          <dd>
+            {!priced
+              ? "Add a price so students can choose it"
+              : plan.staffOnly
+                ? "Hidden. Staff assign it from a student's profile"
+                : "Students can choose this plan"}
           </dd>
 
-          <dt className="text-muted-foreground">
-            {owner ? (
-              <label htmlFor={`plan-sale-from-${plan.id}`}>On sale</label>
-            ) : (
-              "On sale"
-            )}
-          </dt>
-          <dd>
-            {owner ? (
-              <SaleDatesField
-                key={`${plan.onSaleFrom}-${plan.onSaleUntil}`}
-                plan={plan}
-              />
-            ) : (
-              saleDatesLabel(plan)
-            )}
-          </dd>
+          <dt className="text-muted-foreground">On sale</dt>
+          <dd>{saleDatesLabel(plan)}</dd>
 
-          <dt className="text-muted-foreground">
-            {owner ? (
-              <label htmlFor={`plan-keep-until-${plan.id}`}>
-                Members keep it until
-              </label>
-            ) : (
-              "Members keep it until"
-            )}
-          </dt>
+          <dt className="text-muted-foreground">Members keep it until</dt>
           <dd>
-            {owner ? (
-              <KeepUntilField key={plan.membersKeepUntil} plan={plan} />
-            ) : plan.membersKeepUntil ? (
-              formatDay(plan.membersKeepUntil)
-            ) : (
-              "No limit"
-            )}
+            {plan.membersKeepUntil ? formatDay(plan.membersKeepUntil) : "No limit"}
           </dd>
 
           {priced && (
@@ -385,10 +353,9 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
                     on={Boolean(plan.paymentLinkUrl)}
                     hint={
                       plan.paymentLinkUrl
-                        ? "Change card payment link"
-                        : "Add a Stripe link to take cards"
+                        ? "Card payment link is set"
+                        : "No card payment link"
                     }
-                    onClick={owner ? () => setLinking(true) : undefined}
                   />
                 )}
                 {methods.map((m) => {
@@ -399,26 +366,7 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
                       icon={METHOD_ICONS[m.kind]}
                       label={m.label}
                       on={on}
-                      pressed={on}
-                      busy={
-                        planMethod.isPending &&
-                        planMethod.variables.methodId === m.id
-                      }
-                      hint={
-                        on
-                          ? `Stop taking ${m.label} for ${plan.name}`
-                          : `Take ${m.label} for ${plan.name}`
-                      }
-                      onClick={
-                        owner
-                          ? () =>
-                              planMethod.mutate({
-                                planId: plan.id,
-                                methodId: m.id,
-                                on: !on,
-                              })
-                          : undefined
-                      }
+                      hint={on ? `${m.label} enabled` : `${m.label} off`}
                     />
                   );
                 })}
@@ -439,79 +387,33 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
               {priced && (
                 <>
                   <dt className="text-muted-foreground">Pay ahead</dt>
-                  <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span>
-                      {plan.discount
-                        ? upfrontRuleLabel(
-                            plan.discount,
-                            plan.currency ?? "EUR",
-                            plan.periodWeeks,
-                          )
-                        : `Same price for every ${periodNoun(plan.periodWeeks)}`}
-                    </span>
-                    {owner && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="-my-1"
-                        onClick={() => setDiscounting(true)}
-                      >
-                        {plan.discount ? "Change" : "Add a discount"}
-                      </Button>
-                    )}
+                  <dd>
+                    {plan.discount
+                      ? upfrontRuleLabel(
+                          plan.discount,
+                          plan.currency ?? "EUR",
+                          plan.periodWeeks,
+                        )
+                      : `Same price for every ${periodNoun(plan.periodWeeks)}`}
                   </dd>
 
-                  <dt className="text-muted-foreground">
-                    {owner ? (
-                      <label htmlFor={`plan-min-${plan.id}`}>
-                        First payment
-                      </label>
-                    ) : (
-                      "First payment"
-                    )}
-                  </dt>
+                  <dt className="text-muted-foreground">First payment</dt>
                   <dd>
-                    {owner ? (
-                      <Select
-                        id={`plan-min-${plan.id}`}
-                        value={plan.minPeriods}
-                        disabled={minPeriods.isPending}
-                        onChange={(e) =>
-                          minPeriods.mutate({
-                            planId: plan.id,
-                            minPeriods: Number(e.target.value),
-                          })
-                        }
-                      >
-                        {Array.from({ length: MAX_UPFRONT_MONTHS }, (_, i) => (
-                          <option key={i + 1} value={i + 1}>
-                            {minimumPeriodsLabel(i + 1, plan.periodWeeks) ??
-                              `Any length, from 1 ${periodNoun(plan.periodWeeks)}`}
-                          </option>
-                        ))}
-                      </Select>
-                    ) : (
-                      (minimumPeriodsLabel(plan.minPeriods, plan.periodWeeks) ??
-                      `Any length, from 1 ${periodNoun(plan.periodWeeks)}`)
-                    )}
+                    {minimumPeriodsLabel(plan.minPeriods, plan.periodWeeks) ??
+                      `Any length, from 1 ${periodNoun(plan.periodWeeks)}`}
+                  </dd>
+
+                  <dt className="text-muted-foreground">Joining fee</dt>
+                  <dd>
+                    {plan.joiningFeeMinor
+                      ? `${formatMoney(plan.joiningFeeMinor, plan.currency ?? "EUR")} (new students)`
+                      : "None"}
                   </dd>
                 </>
               )}
 
-              <dt className="text-muted-foreground">
-                {owner ? (
-                  <label htmlFor={`plan-classes-${plan.id}`}>Classes</label>
-                ) : (
-                  "Classes"
-                )}
-              </dt>
-              <dd>
-                {owner ? (
-                  <ClassLimitField key={plan.classesPerPeriod} plan={plan} />
-                ) : (
-                  classLimitLabel(plan.classesPerPeriod, plan.periodWeeks)
-                )}
-              </dd>
+              <dt className="text-muted-foreground">Classes</dt>
+              <dd>{classLimitLabel(plan.classesPerPeriod, plan.periodWeeks)}</dd>
             </>
           )}
         </dl>
@@ -526,178 +428,435 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
   );
 }
 
-function SaleDatesField({ plan }: { plan: Plan }) {
+function EditPlanDialog({
+  plan,
+  methods,
+  owner,
+  onOpenChange,
+}: {
+  plan: Plan;
+  methods: Method[];
+  owner: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
-  const [from, setFrom] = useState(plan.onSaleFrom ?? "");
-  const [until, setUntil] = useState(plan.onSaleUntil ?? "");
-  const save = useMutation(
-    trpc.accessPlan.setSaleDates.mutationOptions({
-      onSuccess: () =>
-        queryClient.invalidateQueries(trpc.accessPlan.list.pathFilter()),
-      onError: (e) => toast.error(e.message || "Couldn't save that."),
-    }),
-  );
-  const onSaleFrom = from || null;
-  const onSaleUntil = until || null;
-  const valid =
-    onSaleFrom === null || onSaleUntil === null || onSaleFrom <= onSaleUntil;
-  const commit = () => {
-    if (
-      !valid ||
-      (onSaleFrom === plan.onSaleFrom && onSaleUntil === plan.onSaleUntil)
-    ) {
-      return;
-    }
-    save.mutate({ planId: plan.id, onSaleFrom, onSaleUntil });
-  };
-  const errorId = `plan-sale-${plan.id}-error`;
-  const onKeyDown = (e: { key: string }) => {
-    if (e.key === "Enter") commit();
-  };
+  const priced = plan.priceMinor !== null && plan.currency;
+  const currency = plan.currency ?? "EUR";
 
-  return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          id={`plan-sale-from-${plan.id}`}
-          type="date"
-          className="w-44"
-          aria-label="First day on sale"
-          value={from}
-          max={until || undefined}
-          disabled={save.isPending}
-          aria-invalid={!valid}
-          aria-describedby={valid ? undefined : errorId}
-          onChange={(e) => setFrom(e.target.value)}
-          onBlur={commit}
-          onKeyDown={onKeyDown}
-        />
-        <span className="text-muted-foreground">until</span>
-        <Input
-          type="date"
-          className="w-44"
-          aria-label="Last day on sale"
-          value={until}
-          min={from || undefined}
-          disabled={save.isPending}
-          aria-invalid={!valid}
-          aria-describedby={valid ? undefined : errorId}
-          onChange={(e) => setUntil(e.target.value)}
-          onBlur={commit}
-          onKeyDown={onKeyDown}
-        />
-      </div>
-      {valid ? (
-        <span className="text-muted-foreground text-xs">
-          Leave a date empty for no limit. Both days are included.
-        </span>
-      ) : (
-        <FieldError id={errorId}>
-          The first day on sale cannot be after the last day.
-        </FieldError>
-      )}
-    </div>
+  const [staffOnly, setStaffOnly] = useState(plan.staffOnly);
+  const [saleFrom, setSaleFrom] = useState(plan.onSaleFrom ?? "");
+  const [saleUntil, setSaleUntil] = useState(plan.onSaleUntil ?? "");
+  const [keepUntil, setKeepUntil] = useState(plan.membersKeepUntil ?? "");
+  const [methodsOff, setMethodsOff] = useState<string[]>(plan.methodsOff);
+  const [minPeriods, setMinPeriods] = useState(plan.minPeriods);
+  const [joiningFee, setJoiningFee] = useState(
+    plan.joiningFeeMinor === null
+      ? ""
+      : (plan.joiningFeeMinor / 100).toFixed(2),
   );
-}
-
-function KeepUntilField({ plan }: { plan: Plan }) {
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const [value, setValue] = useState(plan.membersKeepUntil ?? "");
-  const save = useMutation(
-    trpc.accessPlan.setKeepUntil.mutationOptions({
-      onSuccess: () =>
-        queryClient.invalidateQueries(trpc.accessPlan.list.pathFilter()),
-      onError: (e) => toast.error(e.message || "Couldn't save that."),
-    }),
-  );
-  const commit = () => {
-    const membersKeepUntil = value || null;
-    if (membersKeepUntil === plan.membersKeepUntil) return;
-    save.mutate({ planId: plan.id, membersKeepUntil });
-  };
-
-  return (
-    <div className="flex flex-col gap-1">
-      <Input
-        id={`plan-keep-until-${plan.id}`}
-        type="date"
-        className="w-44"
-        value={value}
-        disabled={save.isPending}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-        }}
-      />
-      <span className="text-muted-foreground text-xs">
-        Once the sale ends, members pay only for periods that start by this day.
-        After it, they choose a new plan. Leave it empty for no limit.
-      </span>
-    </div>
-  );
-}
-
-function ClassLimitField({ plan }: { plan: Plan }) {
-  const trpc = useTRPC();
-  const queryClient = useQueryClient();
-  const [value, setValue] = useState(
+  const [classes, setClasses] = useState(
     plan.classesPerPeriod === null ? "" : String(plan.classesPerPeriod),
   );
-  const save = useMutation(
-    trpc.accessPlan.setClassLimit.mutationOptions({
-      onSuccess: () =>
-        queryClient.invalidateQueries(trpc.accessPlan.list.pathFilter()),
-      onError: (e) => toast.error(e.message || "Couldn't save that."),
-    }),
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const setStaffOnlyMut = useMutation(
+    trpc.accessPlan.setStaffOnly.mutationOptions(),
   );
-  const parsed = value.trim() === "" ? null : Number(value);
-  const valid =
-    parsed === null ||
-    (Number.isInteger(parsed) &&
-      parsed >= 1 &&
-      parsed <= MAX_CLASSES_PER_PERIOD);
-  const commit = () => {
-    if (!valid || parsed === plan.classesPerPeriod) return;
-    save.mutate({ planId: plan.id, classesPerPeriod: parsed });
+  const setSaleDatesMut = useMutation(
+    trpc.accessPlan.setSaleDates.mutationOptions(),
+  );
+  const setKeepUntilMut = useMutation(
+    trpc.accessPlan.setKeepUntil.mutationOptions(),
+  );
+  const setPlanMethodMut = useMutation(
+    trpc.accessPlan.setPlanMethod.mutationOptions(),
+  );
+  const setMinPeriodsMut = useMutation(
+    trpc.accessPlan.setMinPeriods.mutationOptions(),
+  );
+  const setJoiningFeeMut = useMutation(
+    trpc.accessPlan.setJoiningFee.mutationOptions(),
+  );
+  const setClassLimitMut = useMutation(
+    trpc.accessPlan.setClassLimit.mutationOptions(),
+  );
+
+  const nextSaleFrom = saleFrom || null;
+  const nextSaleUntil = saleUntil || null;
+  const nextKeepUntil = keepUntil || null;
+  const saleValid =
+    nextSaleFrom === null ||
+    nextSaleUntil === null ||
+    nextSaleFrom <= nextSaleUntil;
+  const keepProblem = keepUntilDateProblem(
+    { onSaleFrom: nextSaleFrom, onSaleUntil: nextSaleUntil },
+    nextKeepUntil,
+  );
+
+  const trimmedJoining = joiningFee.trim();
+  const parsedJoining =
+    trimmedJoining === ""
+      ? null
+      : Number.isFinite(Number(trimmedJoining.replace(",", ".")))
+        ? Math.round(Number(trimmedJoining.replace(",", ".")) * 100)
+        : NaN;
+  const joiningValid =
+    parsedJoining === null ||
+    (Number.isInteger(parsedJoining) && parsedJoining > 0);
+
+  const parsedClasses = classes.trim() === "" ? null : Number(classes);
+  const classesValid =
+    parsedClasses === null ||
+    (Number.isInteger(parsedClasses) &&
+      parsedClasses >= 1 &&
+      parsedClasses <= MAX_CLASSES_PER_PERIOD);
+
+  const staffOnlyChanged = Boolean(priced) && staffOnly !== plan.staffOnly;
+  const saleDatesChanged =
+    owner &&
+    (nextSaleFrom !== plan.onSaleFrom || nextSaleUntil !== plan.onSaleUntil);
+  const keepUntilChanged = owner && nextKeepUntil !== plan.membersKeepUntil;
+  const minPeriodsChanged =
+    owner && !plan.pack && Boolean(priced) && minPeriods !== plan.minPeriods;
+  const joiningFeeChanged =
+    owner &&
+    !plan.pack &&
+    Boolean(priced) &&
+    joiningValid &&
+    parsedJoining !== plan.joiningFeeMinor;
+  const classesChanged =
+    owner &&
+    !plan.pack &&
+    classesValid &&
+    parsedClasses !== plan.classesPerPeriod;
+  const methodChanges =
+    owner && priced
+      ? methods
+          .filter(
+            (m) =>
+              plan.methodsOff.includes(m.id) !== methodsOff.includes(m.id),
+          )
+          .map((m) => ({ methodId: m.id, on: !methodsOff.includes(m.id) }))
+      : [];
+
+  const dirty =
+    staffOnlyChanged ||
+    saleDatesChanged ||
+    keepUntilChanged ||
+    minPeriodsChanged ||
+    joiningFeeChanged ||
+    classesChanged ||
+    methodChanges.length > 0;
+
+  const canSubmit =
+    dirty && saleValid && !keepProblem && joiningValid && classesValid && !saving;
+
+  const toggleMethod = (id: string) => {
+    setMethodsOff((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
   };
-  const errorId = `plan-classes-${plan.id}-error`;
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <Input
-          id={`plan-classes-${plan.id}`}
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={MAX_CLASSES_PER_PERIOD}
-          step={1}
-          placeholder="No limit"
-          className="w-28"
-          value={value}
-          disabled={save.isPending}
-          aria-invalid={!valid}
-          aria-describedby={valid ? undefined : errorId}
-          onChange={(e) => setValue(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commit();
+    <Dialog open onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogTitle>Edit {plan.name}</DialogTitle>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!saleValid) {
+              setError("The first day on sale cannot be after the last day.");
+              return;
+            }
+            if (keepProblem) {
+              setError(keepProblem);
+              return;
+            }
+            if (!joiningValid) {
+              setError("Joining fee must be above 0, or empty for none.");
+              return;
+            }
+            if (!classesValid) {
+              setError(
+                `Classes per ${periodNoun(plan.periodWeeks)} must be 1 to ${MAX_CLASSES_PER_PERIOD}, or empty for no limit.`,
+              );
+              return;
+            }
+            setError(null);
+            setSaving(true);
+            try {
+              if (staffOnlyChanged) {
+                await setStaffOnlyMut.mutateAsync({
+                  planId: plan.id,
+                  staffOnly,
+                });
+              }
+              if (saleDatesChanged) {
+                await setSaleDatesMut.mutateAsync({
+                  planId: plan.id,
+                  onSaleFrom: nextSaleFrom,
+                  onSaleUntil: nextSaleUntil,
+                });
+              }
+              if (keepUntilChanged) {
+                await setKeepUntilMut.mutateAsync({
+                  planId: plan.id,
+                  membersKeepUntil: nextKeepUntil,
+                });
+              }
+              for (const change of methodChanges) {
+                await setPlanMethodMut.mutateAsync({
+                  planId: plan.id,
+                  methodId: change.methodId,
+                  on: change.on,
+                });
+              }
+              if (minPeriodsChanged) {
+                await setMinPeriodsMut.mutateAsync({
+                  planId: plan.id,
+                  minPeriods,
+                });
+              }
+              if (joiningFeeChanged) {
+                await setJoiningFeeMut.mutateAsync({
+                  planId: plan.id,
+                  joiningFeeMinor: parsedJoining,
+                });
+              }
+              if (classesChanged) {
+                await setClassLimitMut.mutateAsync({
+                  planId: plan.id,
+                  classesPerPeriod: parsedClasses,
+                });
+              }
+              await queryClient.invalidateQueries(
+                trpc.accessPlan.list.pathFilter(),
+              );
+              toast.success("Plan updated");
+              onOpenChange(false);
+            } catch (err) {
+              setError(
+                err instanceof Error ? err.message : "Couldn't save changes.",
+              );
+            } finally {
+              setSaving(false);
+            }
           }}
-        />
-        <span className="text-muted-foreground">
-          per {periodNoun(plan.periodWeeks)}
-        </span>
-      </div>
-      {!valid && (
-        <FieldError id={errorId}>
-          Enter a whole number from 1 to {MAX_CLASSES_PER_PERIOD}, or leave it
-          empty for no limit.
-        </FieldError>
-      )}
-    </div>
+        >
+          {priced && (
+            <div className="flex items-center gap-2.5">
+              <Switch
+                id={`edit-plan-open-${plan.id}`}
+                checked={!staffOnly}
+                disabled={saving}
+                onCheckedChange={(open) => setStaffOnly(!open)}
+              />
+              <label
+                htmlFor={`edit-plan-open-${plan.id}`}
+                className="cursor-pointer text-sm"
+              >
+                {staffOnly
+                  ? "Hidden. Staff assign it from a student's profile"
+                  : "Students can choose this plan"}
+              </label>
+            </div>
+          )}
+
+          {owner && (
+            <>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`edit-sale-from-${plan.id}`}>On sale</Label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    id={`edit-sale-from-${plan.id}`}
+                    type="date"
+                    className="w-40"
+                    aria-label="First day on sale"
+                    value={saleFrom}
+                    max={saleUntil || undefined}
+                    disabled={saving}
+                    aria-invalid={!saleValid}
+                    onChange={(e) => setSaleFrom(e.target.value)}
+                  />
+                  <span className="text-muted-foreground text-sm">until</span>
+                  <Input
+                    type="date"
+                    className="w-40"
+                    aria-label="Last day on sale"
+                    value={saleUntil}
+                    min={saleFrom || undefined}
+                    disabled={saving}
+                    aria-invalid={!saleValid}
+                    onChange={(e) => setSaleUntil(e.target.value)}
+                  />
+                </div>
+                {saleValid ? (
+                  <span className="text-muted-foreground text-xs">
+                    Leave empty for no limit. Both days are included.
+                  </span>
+                ) : (
+                  <FieldError>
+                    The first day on sale cannot be after the last day.
+                  </FieldError>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`edit-keep-until-${plan.id}`}>
+                  Members keep it until
+                </Label>
+                <Input
+                  id={`edit-keep-until-${plan.id}`}
+                  type="date"
+                  className="w-40"
+                  value={keepUntil}
+                  disabled={saving}
+                  aria-invalid={Boolean(keepProblem)}
+                  onChange={(e) => setKeepUntil(e.target.value)}
+                />
+                {keepProblem ? (
+                  <FieldError>{keepProblem}</FieldError>
+                ) : (
+                  <span className="text-muted-foreground text-xs">
+                    Leave empty for no limit.
+                  </span>
+                )}
+              </div>
+
+              {priced && methods.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <span className="text-sm font-medium">Ways to pay</span>
+                  <div className="flex flex-wrap gap-2">
+                    {methods.map((m) => {
+                      const on = !methodsOff.includes(m.id);
+                      return (
+                        <MethodChip
+                          key={m.id}
+                          icon={METHOD_ICONS[m.kind]}
+                          label={m.label}
+                          on={on}
+                          pressed={on}
+                          hint={
+                            on
+                              ? `Stop taking ${m.label}`
+                              : `Take ${m.label}`
+                          }
+                          onClick={
+                            saving ? undefined : () => toggleMethod(m.id)
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {!plan.pack && priced && (
+                <>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={`edit-min-${plan.id}`}>First payment</Label>
+                    <Select
+                      id={`edit-min-${plan.id}`}
+                      value={minPeriods}
+                      disabled={saving}
+                      onChange={(e) => setMinPeriods(Number(e.target.value))}
+                    >
+                      {Array.from({ length: MAX_UPFRONT_MONTHS }, (_, i) => (
+                        <option key={i + 1} value={i + 1}>
+                          {minimumPeriodsLabel(i + 1, plan.periodWeeks) ??
+                            `Any length, from 1 ${periodNoun(plan.periodWeeks)}`}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={`edit-joining-${plan.id}`}>
+                      Joining fee
+                    </Label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        id={`edit-joining-${plan.id}`}
+                        inputMode="decimal"
+                        placeholder="None"
+                        className="w-28"
+                        value={joiningFee}
+                        disabled={saving}
+                        aria-invalid={!joiningValid}
+                        onChange={(e) => setJoiningFee(e.target.value)}
+                      />
+                      <span className="text-muted-foreground text-sm">
+                        {currency}
+                      </span>
+                    </div>
+                    {joiningValid ? (
+                      <span className="text-muted-foreground text-xs">
+                        One-time fee for students who have never had a
+                        membership here. Leave empty for none.
+                      </span>
+                    ) : (
+                      <FieldError>
+                        Enter an amount above 0, or leave empty for none.
+                      </FieldError>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {!plan.pack && (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor={`edit-classes-${plan.id}`}>Classes</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id={`edit-classes-${plan.id}`}
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={MAX_CLASSES_PER_PERIOD}
+                      step={1}
+                      placeholder="No limit"
+                      className="w-28"
+                      value={classes}
+                      disabled={saving}
+                      aria-invalid={!classesValid}
+                      onChange={(e) => setClasses(e.target.value)}
+                    />
+                    <span className="text-muted-foreground text-sm">
+                      per {periodNoun(plan.periodWeeks)}
+                    </span>
+                  </div>
+                  {!classesValid && (
+                    <FieldError>
+                      Enter a whole number from 1 to {MAX_CLASSES_PER_PERIOD},
+                      or leave empty for no limit.
+                    </FieldError>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {error && <FieldError>{error}</FieldError>}
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => onOpenChange(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" busy={saving} disabled={!canSubmit}>
+              Save changes
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1290,6 +1449,7 @@ export function NewPlanDialog({
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("EUR");
+  const [joiningFee, setJoiningFee] = useState("");
   const [discounted, setDiscounted] = useState(false);
   const [isPack, setIsPack] = useState(false);
   const [packClasses, setPackClasses] = useState("10");
@@ -1312,6 +1472,7 @@ export function NewPlanDialog({
         setName("");
         setDescription("");
         setPrice("");
+        setJoiningFee("");
         setDiscounted(false);
         setIsPack(false);
         setError(null);
@@ -1343,6 +1504,11 @@ export function NewPlanDialog({
               : null;
             setDiscountProblemText(problem);
             if (problem) return;
+            const typedJoining = joiningFee.trim();
+            const joiningFeeMinor =
+              owner && !pack && typedJoining !== ""
+                ? Math.round(parseFloat(typedJoining.replace(",", ".")) * 100)
+                : undefined;
             const parsed = CreateAccessPlanSchema.safeParse({
               name,
               description,
@@ -1351,6 +1517,7 @@ export function NewPlanDialog({
                 typed === "" ? undefined : Math.round(parseFloat(typed) * 100),
               currency: typed === "" ? undefined : currency,
               discount: withDiscount && draft.rule ? draft.rule : undefined,
+              joiningFeeMinor,
               pack: pack
                 ? { classes: Number(packClasses), weeks: Number(packWeeks) }
                 : undefined,
@@ -1475,6 +1642,33 @@ export function NewPlanDialog({
               />
             </div>
           </div>
+          {owner && !isPack && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="plan-joining-fee">
+                Joining fee{" "}
+                <span className="text-muted-foreground font-normal">
+                  (optional, new students only)
+                </span>
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  id="plan-joining-fee"
+                  value={joiningFee}
+                  inputMode="decimal"
+                  className="w-36"
+                  placeholder="None"
+                  disabled={monthly === null}
+                  onChange={(e) => {
+                    setJoiningFee(e.target.value);
+                    setError(null);
+                  }}
+                />
+                <span className="text-muted-foreground text-sm">
+                  {currency}
+                </span>
+              </div>
+            </div>
+          )}
           {owner && !isPack && (
             <div className="border-border flex flex-col gap-4 border-t pt-4">
               <label className="flex items-start gap-2 text-sm">

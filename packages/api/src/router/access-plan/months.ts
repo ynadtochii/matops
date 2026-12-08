@@ -54,6 +54,7 @@ import {
   isFreeMembershipMonth,
   isOwner,
   isStaff,
+  joiningFeeDue,
   keepUntilBinds,
   keepUntilNotice,
   localDateISO,
@@ -120,7 +121,9 @@ import {
 } from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
 import {
+  confirmedMemberPersonIds,
   dropPurchaseMonths,
+  hasPriorConfirmedMembership,
   paidAssignmentIds,
   planRule,
   purchaseRows,
@@ -751,8 +754,27 @@ export const monthPaymentProcedures = {
         };
       }
       if (input.paid && currentStatus !== "reported") {
-        await requireMinimumPeriods(ctx.db, assignment, [input.month]);
+        const owner = isOwner(ctx.orgMembership);
+        if (!owner) {
+          await requireMinimumPeriods(ctx.db, assignment, [input.month]);
+        }
         await requireKeepUntil(ctx.db, assignment, [input.month]);
+        if (!owner) {
+          const [plan] = await ctx.db
+            .select({ joiningFeeMinor: accessPlan.joiningFeeMinor })
+            .from(accessPlan)
+            .where(eq(accessPlan.id, assignment.planId));
+          if (
+            plan?.joiningFeeMinor &&
+            !(await hasPriorConfirmedMembership(ctx.db, assignment.personId))
+          ) {
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message:
+                "This plan has a joining fee for new students. Use Record payment so the joining fee is included or waived.",
+            });
+          }
+        }
       }
       const evidence = await monthEvidence(ctx.db, assignment, input.month);
       const now = new Date();
@@ -846,6 +868,7 @@ export const monthPaymentProcedures = {
           accountUserId: person.accountUserId,
           userId: accessAssignment.personId,
           packWeeks: accessPlan.packWeeks,
+          joiningFeeMinor: accessPlan.joiningFeeMinor,
         })
         .from(accessAssignment)
         .innerJoin(person, eq(person.id, accessAssignment.personId))
@@ -871,20 +894,27 @@ export const monthPaymentProcedures = {
 
       const calendar = await membershipCalendar(ctx.db);
       const month = requireCurrentPeriod(assignment, calendar.timeZone);
-      if (input.months !== undefined) {
+      if (input.months !== undefined || assignment.joiningFeeMinor !== null) {
+        const monthsRequested = input.months ?? 1;
         const quote = await quotePurchase(
           ctx.db,
           assignment,
-          input.months,
+          monthsRequested,
           month,
         );
-        if (input.months > 1 || quote.firstMonth !== month) {
+        if (
+          monthsRequested > 1 ||
+          quote.firstMonth !== month ||
+          quote.joiningFeeMinor > 0
+        ) {
           await requireNoOpenHold(ctx.db, assignment.id);
           if (!input.methodId) {
             throw new TRPCError({
               code: "BAD_REQUEST",
               message:
-                "Pay for more than this period by cash or bank transfer.",
+                quote.joiningFeeMinor > 0
+                  ? "Choose a payment method for a first payment with a joining fee."
+                  : "Choose a payment method to pay for more than this period.",
             });
           }
           if (
@@ -1028,6 +1058,7 @@ export const monthPaymentProcedures = {
         discountFromMonths: accessPlan.discountFromMonths,
         discountPercent: accessPlan.discountPercent,
         discountMonthMinor: accessPlan.discountMonthMinor,
+        planJoiningFeeMinor: accessPlan.joiningFeeMinor,
         packWeeks: accessPlan.packWeeks,
         personId: accessAssignment.personId,
         userId: accessAssignment.personId,
@@ -1050,6 +1081,8 @@ export const monthPaymentProcedures = {
         purchaseMonths: membershipPurchase.months,
         purchaseTotalMinor: membershipPurchase.totalMinor,
         purchaseCurrency: membershipPurchase.currency,
+        purchaseJoiningFeeMinor: membershipPurchase.joiningFeeMinor,
+        purchaseJoiningFeeWaived: membershipPurchase.joiningFeeWaived,
       })
       .from(membershipMonth)
       .leftJoin(
@@ -1082,6 +1115,9 @@ export const monthPaymentProcedures = {
           )
       : [];
     const anyConfirmed = new Set(confirmed.map((m) => m.assignmentId));
+    const confirmedPersons = await confirmedMemberPersonIds(ctx.db, [
+      ...new Set(rows.map((r) => r.personId)),
+    ]);
     const planPrices = rows.length
       ? await ctx.db
           .select({
@@ -1103,6 +1139,9 @@ export const monthPaymentProcedures = {
         purchaseMonths,
         purchaseTotalMinor,
         purchaseCurrency,
+        purchaseJoiningFeeMinor,
+        purchaseJoiningFeeWaived,
+        planJoiningFeeMinor,
         startMonth,
         endMonth,
         periodAnchor,
@@ -1159,6 +1198,11 @@ export const monthPaymentProcedures = {
               totalMinor: purchaseTotalMinor ?? priceMinor,
               currency: purchaseCurrency ?? currency ?? monthly?.currency,
               monthlyMinor: monthly?.priceMinor ?? null,
+              joiningFeeMinor: purchaseJoiningFeeMinor ?? 0,
+              planJoiningFeeMinor: confirmedPersons.has(r.personId)
+                ? 0
+                : (planJoiningFeeMinor ?? 0),
+              joiningFeeWaived: purchaseJoiningFeeWaived ?? false,
               rule: planRule({
                 discountFromMonths,
                 discountPercent,
@@ -1174,6 +1218,8 @@ export const monthPaymentProcedures = {
                     months,
                     totalMinor: purchaseTotalMinor,
                     currency: purchaseCurrency,
+                    joiningFeeMinor: purchaseJoiningFeeMinor ?? 0,
+                    joiningFeeWaived: purchaseJoiningFeeWaived ?? false,
                     lastMonthLabel: formatDay(periodLastDay(last, period)),
                   }
                 : null,
@@ -1251,6 +1297,12 @@ export const monthPaymentProcedures = {
           message: "Only the owner can record a payment on another day.",
         });
       }
+      if (input.waiveJoiningFee && !owner) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Only the owner can waive the joining fee.",
+        });
+      }
       const paidOn =
         (owner ? input.paidOn : undefined) ??
         (assignment.packWeeks !== null ? today : undefined);
@@ -1263,7 +1315,10 @@ export const monthPaymentProcedures = {
               note: input.note,
             });
       const placed = await loadAssignment(ctx.db, assignment.id);
-      const quote = await quotePurchase(ctx.db, placed, input.months, first);
+      const quote = await quotePurchase(ctx.db, placed, input.months, first, {
+        waiveJoiningFee: owner ? input.waiveJoiningFee : false,
+        allowBelowMinimum: owner,
+      });
       if (
         input.totalMinor !== undefined &&
         input.totalMinor !== quote.totalMinor &&
@@ -1474,7 +1529,11 @@ export const monthPaymentProcedures = {
         : [{ id: held.id, month: held.month, status: held.status }];
       const [purchase] = held.purchaseId
         ? await ctx.db
-            .select({ totalMinor: membershipPurchase.totalMinor })
+            .select({
+              totalMinor: membershipPurchase.totalMinor,
+              joiningFeeMinor: membershipPurchase.joiningFeeMinor,
+              joiningFeeWaived: membershipPurchase.joiningFeeWaived,
+            })
             .from(membershipPurchase)
             .where(eq(membershipPurchase.id, held.purchaseId))
         : [];
@@ -1632,7 +1691,9 @@ export const monthPaymentProcedures = {
       if (moveStart) await moveStartTo(ctx.db, locked, loaded, startsOn);
       const assignment = await loadAssignment(ctx.db, loaded.id);
       const firstMonth = moveStart ? startsOn : claimFirstMonth;
-      const quote = await quotePurchase(ctx.db, assignment, months, firstMonth);
+      const quote = await quotePurchase(ctx.db, assignment, months, firstMonth, {
+        allowBelowMinimum: isOwner(ctx.orgMembership),
+      });
       const payment = {
         paymentMethodId: held.paymentMethodId,
         cashPaidTo: held.cashPaidTo,
@@ -1647,7 +1708,12 @@ export const monthPaymentProcedures = {
           ? claimedTotal
           : quote.totalMinor;
       let version = 1;
-      if (months === 1 && totalMinor === quote.monthlyMinor) {
+      if (
+        months === 1 &&
+        totalMinor === quote.monthlyMinor &&
+        quote.joiningFeeMinor === 0 &&
+        !quote.joiningFeeWaived
+      ) {
         const evidence = await monthEvidence(
           ctx.db,
           assignment,
@@ -1863,6 +1929,7 @@ export const monthPaymentProcedures = {
             discountPercent: accessPlan.discountPercent,
             discountMonthMinor: accessPlan.discountMonthMinor,
             minPeriods: accessPlan.minPeriods,
+            joiningFeeMinor: accessPlan.joiningFeeMinor,
             classesPerPeriod: accessPlan.classesPerPeriod,
             onSaleFrom: accessPlan.onSaleFrom,
             onSaleUntil: accessPlan.onSaleUntil,
@@ -1875,6 +1942,9 @@ export const monthPaymentProcedures = {
       ctx.db,
       memberships.map((m) => m.assignmentId),
     );
+    const priorConfirmed = ctx.membership.personId
+      ? await hasPriorConfirmedMembership(ctx.db, ctx.membership.personId)
+      : false;
     const planPrices = planIds.length
       ? await ctx.db
           .select({
@@ -1934,6 +2004,10 @@ export const monthPaymentProcedures = {
                 monthlyMinor: amount.priceMinor,
                 currency: amount.currency,
                 rule: plan ? planRule(plan) : null,
+                joiningFeeMinor: joiningFeeDue(
+                  plan?.joiningFeeMinor,
+                  priorConfirmed,
+                ),
                 minMonths: Math.min(
                   lowestPeriods(
                     plan?.minPeriods ?? 1,
@@ -2056,7 +2130,11 @@ export const monthPaymentProcedures = {
       });
     const choosable =
       paymentsOn && activeStudent && covering.every(endedOf)
-        ? (await loadChoosablePlans(ctx.db, ctx.entity.id)).length
+        ? (
+            await loadChoosablePlans(ctx.db, ctx.entity.id, {
+              joiningFeeApplies: !priorConfirmed,
+            })
+          ).length
         : 0;
     const banner = membershipBanner({
       paymentsOn,
@@ -2092,9 +2170,10 @@ export const monthPaymentProcedures = {
         const next = change
           ? successors.find((a) => a.id === change.targetAssignmentId)
           : undefined;
+        const upfrontData = upfrontOf(m);
         return {
           ...m,
-          ...upfrontOf(m),
+          ...upfrontData,
           classes: classesOf(m),
           endNotice:
             m.status === "active" &&
@@ -2105,7 +2184,8 @@ export const monthPaymentProcedures = {
           warning: ctx.entity.membershipEnforcedAt ? m.warning : null,
           reference: paymentReference(ctx.session.user.name, m.assignmentId),
           cardPaymentUrl:
-            m.packClasses !== null
+            m.packClasses !== null ||
+            (upfrontData.upfront?.joiningFeeMinor ?? 0) > 0
               ? null
               : cardLink(
                   rowForMonth(

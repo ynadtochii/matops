@@ -67,6 +67,7 @@ export const accessPlan = pgTable(
     onSaleFrom: t.date(),
     onSaleUntil: t.date(),
     membersKeepUntil: t.date(),
+    joiningFeeMinor: t.integer(),
     createdAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: t
       .timestamp({ withTimezone: true })
@@ -98,7 +99,11 @@ export const accessPlan = pgTable(
     ),
     check(
       "access_plan_kind_shape",
-      sql`(kind = 'period' and pack_classes is null and pack_weeks is null) or (kind = 'pack' and pack_classes between 1 and 999 and pack_weeks between 1 and 52 and discount_from_months is null and min_periods = 1 and classes_per_period is null)`,
+      sql`(kind = 'period' and pack_classes is null and pack_weeks is null) or (kind = 'pack' and pack_classes between 1 and 999 and pack_weeks between 1 and 52 and discount_from_months is null and min_periods = 1 and classes_per_period is null and joining_fee_minor is null)`,
+    ),
+    check(
+      "access_plan_joining_fee_sane",
+      sql`joining_fee_minor is null or joining_fee_minor > 0`,
     ),
     check(
       "access_plan_sale_dates",
@@ -479,6 +484,8 @@ export const membershipPurchase = pgTable(
     discountFromMonths: t.integer(),
     discountPercent: t.integer(),
     discountMonthMinor: t.integer(),
+    joiningFeeMinor: t.integer().notNull().default(0),
+    joiningFeeWaived: t.boolean().notNull().default(false),
     recordedBy: t.text().references(() => user.id, { onDelete: "set null" }),
     discardedAt: t.timestamp({ withTimezone: true }),
     discardedBy: t.text().references(() => user.id, { onDelete: "set null" }),
@@ -499,6 +506,10 @@ export const membershipPurchase = pgTable(
     check(
       "membership_purchase_total_sane",
       sql`total_minor >= 0 and char_length(currency) = 3`,
+    ),
+    check(
+      "membership_purchase_joining_fee_sane",
+      sql`joining_fee_minor >= 0 and (not joining_fee_waived or joining_fee_minor = 0)`,
     ),
   ],
 );

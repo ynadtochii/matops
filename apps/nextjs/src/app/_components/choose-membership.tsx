@@ -22,13 +22,14 @@ import {
   FILE_RULES,
   formatDay,
   formatMoney,
+  joiningFeeLabel,
   minimumPeriodsLabel,
   packLabel,
+  paymentBreakdown,
   paymentMethodUsesReference,
   periodsLabel,
   perPeriodLabel,
   upfrontHint,
-  upfrontTotal,
 } from "@matops/domain";
 import { cn } from "@matops/ui";
 import { Badge } from "@matops/ui/badge";
@@ -235,6 +236,29 @@ function PlanPicker({
                   first payment
                 </p>
               )}
+              {plan.amount && plan.joiningFeeMinor && (
+                <p className="text-sm">
+                  {joiningFeeLabel(plan.joiningFeeMinor, plan.amount.currency)}
+                </p>
+              )}
+              {plan.amount &&
+                !plan.pack &&
+                (plan.minPeriods > 1 || Boolean(plan.joiningFeeMinor)) && (
+                  <p className="text-muted-foreground text-sm tabular-nums">
+                    First payment:{" "}
+                    <span className="text-foreground font-medium">
+                      {formatMoney(
+                        paymentBreakdown(
+                          plan.amount.priceMinor,
+                          plan.discount,
+                          plan.minPeriods,
+                          plan.joiningFeeMinor ?? 0,
+                        ).totalMinor,
+                        plan.amount.currency,
+                      )}
+                    </span>
+                  </p>
+                )}
               <Button
                 className="mt-auto self-start max-sm:w-full"
                 variant={plan.name === current ? "outline" : "primary"}
@@ -310,16 +334,18 @@ function PayStep({
   const upfront = membership.upfront;
   const weeks = membership.periodWeeks;
   const minMonths = upfront?.minMonths ?? 1;
+  const joiningFeeMinor = upfront?.joiningFeeMinor ?? 0;
   const [months, setMonths] = useState(minMonths);
   const quote = upfront
-    ? upfrontTotal(upfront.monthlyMinor, upfront.rule, months)
+    ? paymentBreakdown(upfront.monthlyMinor, upfront.rule, months, joiningFeeMinor)
     : null;
   const hint = upfront
     ? upfrontHint(upfront.monthlyMinor, upfront.rule, months)
     : null;
   const firstMonth = upfront?.firstMonth ?? membership.month;
   const covered = upfront?.periods.slice(0, months) ?? [];
-  const ahead = months > 1 || firstMonth !== membership.month;
+  const ahead =
+    months > 1 || firstMonth !== membership.month || joiningFeeMinor > 0;
   const methods = options.methods.filter(
     (m) => !m.offPlanIds.includes(membership.planId),
   );
@@ -399,7 +425,10 @@ function PayStep({
               {quote && quote.savingMinor > 0 && upfront && (
                 <s className="text-muted-foreground text-sm">
                   <span className="sr-only">Full price </span>
-                  {formatMoney(quote.fullMinor, upfront.currency)}
+                  {formatMoney(
+                    quote.fullMinor + quote.joiningFeeMinor,
+                    upfront.currency,
+                  )}
                 </s>
               )}
               <span className="text-2xl font-semibold">{price}</span>
@@ -433,6 +462,42 @@ function PayStep({
             }
           />
         )}
+        {upfront &&
+          quote &&
+          (quote.joiningFeeMinor > 0 ||
+            months > 1 ||
+            quote.savingMinor > 0) && (
+            <dl className="bg-surface-1 flex flex-col gap-1.5 rounded-md p-3 text-sm tabular-nums">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">
+                  {periodsLabel(months, weeks)} (
+                  {formatMoney(upfront.monthlyMinor, upfront.currency)}{" "}
+                  {perPeriodLabel(weeks)})
+                </dt>
+                <dd>{formatMoney(quote.fullMinor, upfront.currency)}</dd>
+              </div>
+              {quote.savingMinor > 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-success">Pay ahead discount</dt>
+                  <dd className="text-success">
+                    −{formatMoney(quote.savingMinor, upfront.currency)}
+                  </dd>
+                </div>
+              )}
+              {quote.joiningFeeMinor > 0 && (
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">
+                    Joining fee (one-time)
+                  </dt>
+                  <dd>{formatMoney(quote.joiningFeeMinor, upfront.currency)}</dd>
+                </div>
+              )}
+              <div className="border-border mt-1 flex items-center justify-between gap-3 border-t pt-1.5 font-semibold">
+                <dt>Total due</dt>
+                <dd>{formatMoney(quote.totalMinor, upfront.currency)}</dd>
+              </div>
+            </dl>
+          )}
         <p className="text-muted-foreground border-border border-t pt-3 text-sm">
           {extend
             ? `Your next paid period starts on ${formatDay(firstMonth)}.`
@@ -440,8 +505,10 @@ function PayStep({
               ? `Booking opens once ${first} is paid.`
               : (membership.warning?.headline ??
                 "Pay this period to keep booking.")}
-          {(firstMonth !== membership.month || upfront) &&
-            " Pay ahead by cash or bank transfer."}
+          {joiningFeeMinor > 0
+            ? " Choose a payment method below for your first payment."
+            : (firstMonth !== membership.month || upfront) &&
+              " Choose a payment method below to pay ahead."}
           {membership.endNotice && ` ${membership.endNotice}`}
         </p>
       </div>

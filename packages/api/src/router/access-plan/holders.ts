@@ -40,6 +40,7 @@ import {
   formatDeadline,
   formatPeriod,
   isStaffRole,
+  joiningFeeDue,
   keepUntilBinds,
   localDateISO,
   lowestPeriods,
@@ -85,7 +86,11 @@ import {
   withDroppedDueDates,
 } from "../../month-write";
 import { readOrganizationEntities } from "../../organization-read";
-import { paidAssignmentIds, takenMonths } from "../../purchase-write";
+import {
+  hasPriorConfirmedMembership,
+  paidAssignmentIds,
+  takenMonths,
+} from "../../purchase-write";
 import {
   branchManagerProcedure,
   organizationManagerIdentityProcedure,
@@ -836,6 +841,7 @@ export const planHolderProcedures = {
           planName: accessPlan.name,
           archived: accessPlan.archivedAt,
           minPeriods: accessPlan.minPeriods,
+          joiningFeeMinor: accessPlan.joiningFeeMinor,
           packClasses: accessPlan.packClasses,
           membersKeepUntil: accessPlan.membersKeepUntil,
           status: accessAssignment.status,
@@ -909,6 +915,8 @@ export const planHolderProcedures = {
               months: membershipPurchase.months,
               totalMinor: membershipPurchase.totalMinor,
               currency: membershipPurchase.currency,
+              joiningFeeMinor: membershipPurchase.joiningFeeMinor,
+              joiningFeeWaived: membershipPurchase.joiningFeeWaived,
             })
             .from(membershipPurchase)
             .where(
@@ -926,6 +934,10 @@ export const planHolderProcedures = {
       const paid = await paidAssignmentIds(
         ctx.db,
         rows.map((r) => r.id),
+      );
+      const priorConfirmed = await hasPriorConfirmedMembership(
+        ctx.db,
+        subject.id,
       );
       return rows.map((r) => {
         const now = standing.find((m) => m.assignmentId === r.id);
@@ -967,6 +979,8 @@ export const planHolderProcedures = {
               months: p.months,
               totalMinor: p.totalMinor,
               currency: p.currency,
+              joiningFeeMinor: p.joiningFeeMinor,
+              joiningFeeWaived: p.joiningFeeWaived,
               label: formatPeriod(p.firstMonth, lastOf(p)),
             })),
           id: r.id,
@@ -974,6 +988,7 @@ export const planHolderProcedures = {
           planName: r.planName,
           planArchived: r.archived !== null,
           lowestPeriods: lowestPeriods(r.minPeriods, paid.has(r.id)),
+          joiningFeeMinor: joiningFeeDue(r.joiningFeeMinor, priorConfirmed),
           packClasses: r.packClasses,
           keepUntilLabel: keepUntilBinds(r.membersKeepUntil, r.startsOn)
             ? formatDay(r.membersKeepUntil)

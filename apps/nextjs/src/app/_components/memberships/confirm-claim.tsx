@@ -8,12 +8,13 @@ import {
   formatDay,
   formatMoney,
   nextPeriod,
+  paymentBreakdown,
   paymentDayLabel,
   paysLabel,
   periodLastDay,
   periodsFrom,
   periodsLabel,
-  upfrontTotal,
+  perPeriodLabel,
 } from "@matops/domain";
 import { Button } from "@matops/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@matops/ui/dialog";
@@ -75,12 +76,23 @@ export function ConfirmClaimDialog({
     : defaults.schedule;
   const first = defaults.startEditable ? startsOn : claim.month;
   const last = startValid ? periodsFrom(first, schedule, months).at(-1) : null;
+  const baseJoiningFee =
+    defaults.joiningFeeMinor > 0
+      ? defaults.joiningFeeMinor
+      : defaults.planJoiningFeeMinor;
+  const breakdown =
+    defaults.monthlyMinor !== null
+      ? paymentBreakdown(
+          defaults.monthlyMinor,
+          defaults.rule,
+          months,
+          baseJoiningFee,
+        )
+      : null;
   const expected =
     months === defaults.months
       ? defaults.totalMinor
-      : defaults.monthlyMinor !== null
-        ? upfrontTotal(defaults.monthlyMinor, defaults.rule, months).totalMinor
-        : null;
+      : (breakdown?.totalMinor ?? null);
   const currency = defaults.currency ?? "EUR";
 
   return (
@@ -161,22 +173,63 @@ export function ConfirmClaimDialog({
             </Select>
           </div>
           {last && (
-            <p className="bg-surface-1 rounded-md p-3 text-sm">
-              Covers {formatDay(first)} to{" "}
-              {formatDay(periodLastDay(last, schedule))}. Next payment{" "}
-              {formatDay(nextPeriod(last, schedule))}, then{" "}
-              {paysLabel(paymentDayLabel(first), schedule.periodWeeks)}.
-              {expected !== null && (
-                <>
-                  {" "}
-                  Total{" "}
-                  <span className="font-semibold tabular-nums">
-                    {formatMoney(expected, currency)}
-                  </span>
-                  .
-                </>
+            <div className="bg-surface-1 flex flex-col gap-2 rounded-md p-3 text-sm">
+              <p>
+                Covers {formatDay(first)} to{" "}
+                {formatDay(periodLastDay(last, schedule))}. Next payment{" "}
+                {formatDay(nextPeriod(last, schedule))}, then{" "}
+                {paysLabel(paymentDayLabel(first), schedule.periodWeeks)}.
+              </p>
+              {breakdown ? (
+                <dl className="border-border flex flex-col gap-1.5 border-t pt-2 tabular-nums">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">
+                      {periodsLabel(months, schedule.periodWeeks)}
+                      {defaults.monthlyMinor !== null && (
+                        <>
+                          {" "}
+                          ({formatMoney(defaults.monthlyMinor, currency)}{" "}
+                          {perPeriodLabel(schedule.periodWeeks)})
+                        </>
+                      )}
+                    </dt>
+                    <dd>{formatMoney(breakdown.fullMinor, currency)}</dd>
+                  </div>
+                  {breakdown.savingMinor > 0 && (
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-success">Pay ahead discount</dt>
+                      <dd className="text-success">
+                        −{formatMoney(breakdown.savingMinor, currency)}
+                      </dd>
+                    </div>
+                  )}
+                  {baseJoiningFee > 0 && (
+                    <div className="flex items-center justify-between gap-3">
+                      <dt className="text-muted-foreground">
+                        Joining fee (one-time)
+                      </dt>
+                      <dd>{formatMoney(baseJoiningFee, currency)}</dd>
+                    </div>
+                  )}
+                  {expected !== null && (
+                    <div className="border-border mt-1 flex items-center justify-between gap-3 border-t pt-1.5 font-semibold">
+                      <dt>Total</dt>
+                      <dd>{formatMoney(expected, currency)}</dd>
+                    </div>
+                  )}
+                </dl>
+              ) : (
+                expected !== null && (
+                  <p>
+                    Total{" "}
+                    <span className="font-semibold tabular-nums">
+                      {formatMoney(expected, currency)}
+                    </span>
+                    .
+                  </p>
+                )
               )}
-            </p>
+            </div>
           )}
           {owner && (
             <div className="flex flex-col gap-2">

@@ -539,6 +539,7 @@ function MembershipTab({ personId, name }: { personId: string; name: string }) {
           .map((h) => (
             <RecordMonthsDialog
               key={h.id}
+              memberName={name}
               held={h}
               plan={plans.data?.find((p) => p.id === h.planId)}
               onOpenChange={(open) => !open && setRecording(null)}

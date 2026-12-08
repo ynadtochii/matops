@@ -61,6 +61,7 @@ export const CreateAccessPlanSchema = z
     currency: CurrencySchema.optional(),
     discount: UpfrontRuleSchema.optional(),
     minPeriods: MinPeriodsSchema.optional(),
+    joiningFeeMinor: PriceMinorSchema.min(1).optional(),
     pack: z
       .object({
         classes: z.number().int().min(1).max(MAX_CLASSES_PER_PERIOD),
@@ -77,10 +78,16 @@ export const CreateAccessPlanSchema = z
     "Give the plan a price before a discount",
   )
   .refine(
+    (v) => v.joiningFeeMinor === undefined || v.priceMinor !== undefined,
+    "Give the plan a price before a joining fee",
+  )
+  .refine(
     (v) =>
       v.pack === undefined ||
-      (v.discount === undefined && (v.minPeriods ?? 1) === 1),
-    "A class pack has no discount and no minimum",
+      (v.discount === undefined &&
+        (v.minPeriods ?? 1) === 1 &&
+        v.joiningFeeMinor === undefined),
+    "A class pack has no discount, no minimum and no joining fee",
   );
 
 /**
@@ -268,6 +275,7 @@ export const RecordPurchaseSchema = z.object({
   assignmentId: z.uuid(),
   months: z.number().int().min(1).max(MAX_UPFRONT_MONTHS),
   totalMinor: PriceMinorSchema.optional(),
+  waiveJoiningFee: z.boolean().optional(),
   methodId: z.uuid().optional(),
   note: blockText(0, 500).optional(),
   paidOn: z.iso.date().optional(),
@@ -341,6 +349,11 @@ export const ReorderPaymentMethodsSchema = z.object({
 export const SetPlanMinPeriodsSchema = z.object({
   planId: z.uuid(),
   minPeriods: MinPeriodsSchema,
+});
+
+export const SetPlanJoiningFeeSchema = z.object({
+  planId: z.uuid(),
+  joiningFeeMinor: PriceMinorSchema.min(1).nullable(),
 });
 
 export const SetPlanClassLimitSchema = z.object({
