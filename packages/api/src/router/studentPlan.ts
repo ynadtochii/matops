@@ -32,6 +32,7 @@ import {
   monthEvidence,
   requireCurrentPeriod,
 } from "../month-write";
+import { hasPriorConfirmedMembership } from "../purchase-write";
 import { loadChoosablePlans } from "../student-plans";
 import { memberProcedure } from "../trpc";
 import { assignOne, lockAssignmentsOf } from "./accessPlan";
@@ -40,11 +41,17 @@ export const studentPlanRouter = {
   options: memberProcedure.query(async ({ ctx }) => {
     const staff = await staffOf({ academyId: ctx.entity.id, db: ctx.db });
     const calendar = await membershipCalendar(ctx.db);
+    const priorConfirmed = ctx.membership.personId
+      ? await hasPriorConfirmedMembership(ctx.db, ctx.membership.personId)
+      : false;
     return {
       today: localDateISO(new Date(), calendar.timeZone),
       periodWeeks:
         calendar.periodMode === "rolling" ? calendar.periodWeeks : null,
-      plans: await loadChoosablePlans(ctx.db, ctx.entity.id),
+      isNewMember: !priorConfirmed,
+      plans: await loadChoosablePlans(ctx.db, ctx.entity.id, {
+        joiningFeeApplies: !priorConfirmed,
+      }),
       methods: await enabledPaymentMethods(ctx.db),
       staff: staff.flatMap((s) =>
         s.accountUserId ? [{ userId: s.accountUserId, name: s.name }] : [],
@@ -68,9 +75,15 @@ export const studentPlanRouter = {
           message: "Only students choose a membership.",
         });
       }
-      const plan = (await loadChoosablePlans(ctx.db, ctx.entity.id)).find(
-        (p) => p.id === input.planId,
+      const priorConfirmed = await hasPriorConfirmedMembership(
+        ctx.db,
+        personId,
       );
+      const plan = (
+        await loadChoosablePlans(ctx.db, ctx.entity.id, {
+          joiningFeeApplies: !priorConfirmed,
+        })
+      ).find((p) => p.id === input.planId);
       if (!plan) {
         throw new TRPCError({
           code: "NOT_FOUND",

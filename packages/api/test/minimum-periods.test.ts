@@ -240,4 +240,38 @@ describe("minimum periods on a plan", () => {
       { month: NOV, status: "confirmed" },
     ]);
   });
+
+  it("lets the owner override the minimum on recordPurchase", async () => {
+    const overridePlan = (
+      await owner().accessPlan.create({
+        name: "BJJ Override",
+        entityIds: [ACAD],
+        priceMinor: 6000,
+        currency: "EUR",
+        minPeriods: 2,
+      })
+    ).id;
+    const overrideAssignment = (
+      await owner().accessPlan.assign({
+        userId: PLAIN,
+        planId: overridePlan,
+        startMonth: NOV,
+      })
+    ).id;
+    expect(
+      await rejectionCode(
+        manager().accessPlan.recordPurchase({
+          assignmentId: overrideAssignment,
+          months: 1,
+        }),
+      ),
+    ).toBe("BAD_REQUEST");
+    await owner().accessPlan.recordPurchase({
+      assignmentId: overrideAssignment,
+      months: 1,
+    });
+    expect(await statuses(overrideAssignment)).toEqual([
+      { month: NOV, status: "confirmed" },
+    ]);
+  });
 });

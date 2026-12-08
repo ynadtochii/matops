@@ -4,6 +4,7 @@ import type { DbExec, TenantTx } from "@matops/db";
 import type { MonthKey, UpfrontRule } from "@matops/domain";
 import { and, eq, gte, inArray, ne, sql } from "@matops/db";
 import {
+  accessAssignment,
   accessPlan,
   accessPlanEntity,
   accessPlanPrice,
@@ -14,10 +15,12 @@ import {
 import {
   appliesInMonth,
   formatDay,
+  joiningFeeDue,
   keepUntilRefusal,
   localDateISO,
   lowestPeriods,
   nextPeriod,
+  paymentBreakdown,
   periodBoundary,
   periodPayable,
   periodsFrom,
@@ -25,7 +28,6 @@ import {
   priceForMonth,
   splitTotal,
   upfrontStart,
-  upfrontTotal,
 } from "@matops/domain";
 
 import type { loadAssignment, MonthStatus } from "./month-write";
@@ -89,6 +91,35 @@ export async function paidAssignmentIds(
       ),
     );
   return new Set(rows.map((row) => row.assignmentId));
+}
+
+export async function confirmedMemberPersonIds(
+  db: TenantTx,
+  personIds: string[],
+): Promise<Set<string>> {
+  if (personIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ personId: accessAssignment.personId })
+    .from(membershipMonth)
+    .innerJoin(
+      accessAssignment,
+      eq(accessAssignment.id, membershipMonth.assignmentId),
+    )
+    .where(
+      and(
+        inArray(accessAssignment.personId, personIds),
+        eq(membershipMonth.status, "confirmed"),
+      ),
+    );
+  return new Set(rows.map((row) => row.personId));
+}
+
+export async function hasPriorConfirmedMembership(
+  db: TenantTx,
+  personId: string,
+): Promise<boolean> {
+  const confirmed = await confirmedMemberPersonIds(db, [personId]);
+  return confirmed.has(personId);
 }
 
 export async function requireMinimumPeriods(
@@ -158,6 +189,11 @@ export async function quotePurchase(
   assignment: Assignment,
   months: number,
   currentMonth: MonthKey,
+  opts?: {
+    waiveJoiningFee?: boolean;
+    allowBelowMinimum?: boolean;
+    recordedJoiningFee?: { feeMinor: number; waived: boolean };
+  },
 ) {
   const taken = await takenMonths(db, [assignment.id], currentMonth);
   const firstMonth = upfrontStart(
@@ -166,7 +202,9 @@ export async function quotePurchase(
     assignment,
   );
   const covered = periodsFrom(firstMonth, assignment, months);
-  await requireMinimumPeriods(db, assignment, covered);
+  if (!opts?.allowBelowMinimum) {
+    await requireMinimumPeriods(db, assignment, covered);
+  }
   if (!covered.every((month) => appliesInMonth(assignment, month))) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
@@ -179,6 +217,7 @@ export async function quotePurchase(
       discountFromMonths: accessPlan.discountFromMonths,
       discountPercent: accessPlan.discountPercent,
       discountMonthMinor: accessPlan.discountMonthMinor,
+      joiningFeeMinor: accessPlan.joiningFeeMinor,
     })
     .from(accessPlan)
     .where(eq(accessPlan.id, assignment.planId));
@@ -198,13 +237,27 @@ export async function quotePurchase(
     });
   }
   const rule = plan ? planRule(plan) : null;
+  let joiningFeeWaived: boolean;
+  let feeMinor: number;
+  if (opts?.recordedJoiningFee) {
+    joiningFeeWaived = opts.recordedJoiningFee.waived;
+    feeMinor = opts.recordedJoiningFee.feeMinor;
+  } else {
+    const priorConfirmed = plan?.joiningFeeMinor
+      ? await hasPriorConfirmedMembership(db, assignment.personId)
+      : false;
+    const standardFee = joiningFeeDue(plan?.joiningFeeMinor, priorConfirmed);
+    joiningFeeWaived = Boolean(opts?.waiveJoiningFee && standardFee > 0);
+    feeMinor = joiningFeeWaived ? 0 : standardFee;
+  }
   return {
     firstMonth,
     covered,
     monthlyMinor: amount.priceMinor,
     currency: amount.currency,
     rule,
-    ...upfrontTotal(amount.priceMinor, rule, months),
+    joiningFeeWaived,
+    ...paymentBreakdown(amount.priceMinor, rule, months, feeMinor),
   };
 }
 
@@ -262,12 +315,15 @@ export async function writePurchase(
       discountFromMonths: quote.rule?.fromMonths ?? null,
       discountPercent: quote.rule?.percent ?? null,
       discountMonthMinor: quote.rule?.monthMinor ?? null,
+      joiningFeeMinor: quote.joiningFeeMinor,
+      joiningFeeWaived: quote.joiningFeeWaived,
       recordedBy: input.actorId,
     })
     .returning({ id: membershipPurchase.id });
   if (!purchase) throw new Error("membership_purchase insert returned no row");
 
-  const shares = splitTotal(input.totalMinor, quote.months);
+  const periodsMinor = Math.max(0, input.totalMinor - quote.joiningFeeMinor);
+  const shares = splitTotal(periodsMinor, quote.months);
   const claim =
     status === "reported"
       ? { claimedBy: input.actorId, reportedAt: now }

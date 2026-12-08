@@ -22,3 +22,7 @@ Migration `0027_min_periods`, structure only: `access_plan.min_periods smallint 
 ## Not done
 
 - Joining fees, early-end blocks, debt tracking, class limits and packs (other tickets of the epic, or out of scope).
+
+## Addendum, 2026-12-08: owner override
+
+The minimum remains strictly enforced for students (`claimMonth`) and managers (`recordPurchase`, `markMonth`). Owners can now override the minimum on `recordPurchase`, `confirmClaim` and `markMonth` (with a warning notice in Record payment) so manual exceptions and prior-rule payments can be recorded without editing the plan.

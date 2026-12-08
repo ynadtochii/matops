@@ -8,12 +8,12 @@ import {
   formatDay,
   formatMoney,
   nextPeriod,
+  paymentBreakdown,
   paymentDayLabel,
   paysLabel,
   periodLastDay,
   periodsFrom,
   periodsLabel,
-  upfrontTotal,
 } from "@matops/domain";
 import { Button } from "@matops/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@matops/ui/dialog";
@@ -26,6 +26,7 @@ import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
 import { useOrganization } from "../entity";
+import { PaymentBreakdownList } from "./payment-breakdown-list";
 
 type Claim = RouterOutputs["accessPlan"]["claims"][number];
 
@@ -75,12 +76,19 @@ export function ConfirmClaimDialog({
     : defaults.schedule;
   const first = defaults.startEditable ? startsOn : claim.month;
   const last = startValid ? periodsFrom(first, schedule, months).at(-1) : null;
+  const breakdown =
+    defaults.monthlyMinor !== null
+      ? paymentBreakdown(
+          defaults.monthlyMinor,
+          defaults.rule,
+          months,
+          defaults.joiningFeeMinor,
+        )
+      : null;
   const expected =
     months === defaults.months
       ? defaults.totalMinor
-      : defaults.monthlyMinor !== null
-        ? upfrontTotal(defaults.monthlyMinor, defaults.rule, months).totalMinor
-        : null;
+      : (breakdown?.totalMinor ?? null);
   const currency = defaults.currency ?? "EUR";
 
   return (
@@ -161,22 +169,38 @@ export function ConfirmClaimDialog({
             </Select>
           </div>
           {last && (
-            <p className="bg-surface-1 rounded-md p-3 text-sm">
-              Covers {formatDay(first)} to{" "}
-              {formatDay(periodLastDay(last, schedule))}. Next payment{" "}
-              {formatDay(nextPeriod(last, schedule))}, then{" "}
-              {paysLabel(paymentDayLabel(first), schedule.periodWeeks)}.
-              {expected !== null && (
-                <>
-                  {" "}
-                  Total{" "}
-                  <span className="font-semibold tabular-nums">
-                    {formatMoney(expected, currency)}
-                  </span>
-                  .
-                </>
+            <div className="bg-surface-1 flex flex-col gap-2 rounded-md p-3 text-sm">
+              <p>
+                Covers {formatDay(first)} to{" "}
+                {formatDay(periodLastDay(last, schedule))}. Next payment{" "}
+                {formatDay(nextPeriod(last, schedule))}, then{" "}
+                {paysLabel(paymentDayLabel(first), schedule.periodWeeks)}.
+              </p>
+              {breakdown ? (
+                <PaymentBreakdownList
+                  periods={months}
+                  periodWeeks={schedule.periodWeeks}
+                  monthlyMinor={defaults.monthlyMinor}
+                  fullMinor={breakdown.fullMinor}
+                  savingMinor={breakdown.savingMinor}
+                  joiningFeeMinor={defaults.joiningFeeMinor}
+                  joiningFeeWaived={defaults.joiningFeeWaived}
+                  totalMinor={expected}
+                  currency={currency}
+                  className="border-border flex flex-col gap-1.5 border-t pt-2 tabular-nums"
+                />
+              ) : (
+                expected !== null && (
+                  <p>
+                    Total{" "}
+                    <span className="font-semibold tabular-nums">
+                      {formatMoney(expected, currency)}
+                    </span>
+                    .
+                  </p>
+                )
               )}
-            </p>
+            </div>
           )}
           {owner && (
             <div className="flex flex-col gap-2">

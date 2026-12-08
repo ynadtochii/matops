@@ -105,6 +105,54 @@ export function minimumPeriodsLabel(
   return planMinimum > 1 ? `Minimum ${periodsLabel(planMinimum, weeks)}` : null;
 }
 
+export function joiningFeeDue(
+  planJoiningFeeMinor: number | null | undefined,
+  hasPriorConfirmedMembership: boolean,
+  waived = false,
+): number {
+  if (
+    !planJoiningFeeMinor ||
+    planJoiningFeeMinor <= 0 ||
+    hasPriorConfirmedMembership ||
+    waived
+  ) {
+    return 0;
+  }
+  return planJoiningFeeMinor;
+}
+
+export interface PaymentBreakdown extends UpfrontTotal {
+  periodsTotalMinor: number;
+  joiningFeeMinor: number;
+}
+
+export function paymentBreakdown(
+  monthlyMinor: number,
+  rule: UpfrontRule | null,
+  months: number,
+  joiningFeeMinor: number,
+): PaymentBreakdown {
+  const periods = upfrontTotal(monthlyMinor, rule, months);
+  const fee = Math.max(0, joiningFeeMinor);
+  return {
+    months: periods.months,
+    fullMinor: periods.fullMinor,
+    periodsTotalMinor: periods.totalMinor,
+    savingMinor: periods.savingMinor,
+    joiningFeeMinor: fee,
+    totalMinor: periods.totalMinor + fee,
+  };
+}
+
+export function joiningFeeLabel(
+  feeMinor: number | null | undefined,
+  currency: string,
+): string | null {
+  return feeMinor && feeMinor > 0
+    ? `+ ${formatMoney(feeMinor, currency)} one-time joining fee`
+    : null;
+}
+
 export type DiscountProblem =
   "from_range" | "pick_one" | "percent_range" | "month_amount" | "no_saving";
 

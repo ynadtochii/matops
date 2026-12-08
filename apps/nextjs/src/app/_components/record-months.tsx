@@ -11,15 +11,16 @@ import {
   minimumPeriodsLabel,
   packLabel,
   paidOnProblem,
+  paymentBreakdown,
   periodNoun,
   periodsLabel,
   periodStart,
   RECORD_BACKDATE_MONTHS,
   upfrontRuleLabel,
-  upfrontTotal,
 } from "@matops/domain";
 import { ConfirmDialog } from "@matops/ui/alert-dialog";
 import { Button } from "@matops/ui/button";
+import { Checkbox } from "@matops/ui/checkbox";
 import { Dialog, DialogContent, DialogTitle } from "@matops/ui/dialog";
 import { FieldError } from "@matops/ui/field";
 import { Input } from "@matops/ui/input";
@@ -30,15 +31,18 @@ import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
 import { useOrganization } from "./entity";
+import { PaymentBreakdownList } from "./memberships/payment-breakdown-list";
 
 type Held = RouterOutputs["accessPlan"]["forUser"][number];
 type Plan = RouterOutputs["accessPlan"]["list"][number];
 
 export function RecordMonthsDialog({
+  memberName,
   held,
   plan,
   onOpenChange,
 }: {
+  memberName: string;
   held: Held;
   plan: Plan | undefined;
   onOpenChange: (open: boolean) => void;
@@ -55,6 +59,7 @@ export function RecordMonthsDialog({
     String(pack ? 1 : lowest > 1 ? lowest : 3),
   );
   const [methodId, setMethodId] = useState("");
+  const [waiveJoiningFee, setWaiveJoiningFee] = useState(false);
   const [total, setTotal] = useState("");
   const [note, setNote] = useState("");
   const today = held.today;
@@ -64,10 +69,15 @@ export function RecordMonthsDialog({
   const [paidOn, setPaidOn] = useState(today);
   const [error, setError] = useState<string | null>(null);
   const count = Number(months);
+  const minAllowed = owner ? 1 : lowest;
   const valid =
-    Number.isInteger(count) && count >= lowest && count <= MAX_UPFRONT_MONTHS;
+    Number.isInteger(count) &&
+    count >= minAllowed &&
+    count <= MAX_UPFRONT_MONTHS;
+  const belowMinimum = owner && valid && count < lowest;
+  const activeJoiningFee = waiveJoiningFee ? 0 : held.joiningFeeMinor;
   const quote = valid
-    ? upfrontTotal(monthly, plan?.discount ?? null, count)
+    ? paymentBreakdown(monthly, plan?.discount ?? null, count, activeJoiningFee)
     : null;
 
   const record = useMutation(
@@ -86,8 +96,8 @@ export function RecordMonthsDialog({
       <DialogContent>
         <DialogTitle>
           {pack
-            ? `Record payment for ${held.planName}`
-            : `Record ${nouns} paid for ${held.planName}`}
+            ? `Record payment for ${memberName}, ${held.planName}`
+            : `Record ${nouns} paid for ${memberName}, ${held.planName}`}
         </DialogTitle>
         <p className="text-muted-foreground text-sm">
           {pack
@@ -107,7 +117,7 @@ export function RecordMonthsDialog({
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid) {
-              setError(`Pick ${lowest} to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
+              setError(`Pick ${minAllowed} to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
               return;
             }
             const custom = total.trim()
@@ -128,6 +138,7 @@ export function RecordMonthsDialog({
               assignmentId: held.id,
               months: count,
               ...(owner ? { paidOn } : {}),
+              ...(owner && waiveJoiningFee ? { waiveJoiningFee: true } : {}),
               ...(custom !== undefined ? { totalMinor: custom } : {}),
               ...(methodId ? { methodId } : {}),
               ...(note.trim() ? { note: note.trim() } : {}),
@@ -144,6 +155,14 @@ export function RecordMonthsDialog({
                 value={months}
                 onChange={(e) => setMonths(e.target.value)}
               />
+              {belowMinimum && (
+                <p className="text-warning text-xs">
+                  This plan normally requires{" "}
+                  {minimumPeriodsLabel(lowest, weeks)?.toLowerCase()} on the
+                  first payment. Recording {periodsLabel(count, weeks)} as an
+                  owner override.
+                </p>
+              )}
             </div>
           )}
           {owner ? (
@@ -162,18 +181,45 @@ export function RecordMonthsDialog({
           ) : (
             <p className="text-sm">Paid on today, {formatDay(today)}.</p>
           )}
-          {quote && (
-            <p className="bg-surface-1 rounded-md p-3 text-sm">
-              {weeks && !pack ? `${periodsLabel(count, weeks)}. ` : ""}
-              Total{" "}
-              <span className="font-semibold tabular-nums">
-                {formatMoney(quote.totalMinor, currency)}
+          {owner && held.joiningFeeMinor > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={waiveJoiningFee}
+                onCheckedChange={(checked) =>
+                  setWaiveJoiningFee(checked === true)
+                }
+              />
+              <span>
+                Waive joining fee ({formatMoney(held.joiningFeeMinor, currency)}
+                )
               </span>
-              {quote.savingMinor > 0 &&
-                `, ${formatMoney(quote.savingMinor, currency)} off`}
-              .
-            </p>
+            </label>
           )}
+          {quote &&
+            (held.joiningFeeMinor > 0 ? (
+              <PaymentBreakdownList
+                periods={count}
+                periodWeeks={weeks}
+                fullMinor={quote.fullMinor}
+                savingMinor={quote.savingMinor}
+                joiningFeeMinor={held.joiningFeeMinor}
+                joiningFeeWaived={waiveJoiningFee}
+                totalMinor={quote.totalMinor}
+                currency={currency}
+                className="bg-surface-1 flex flex-col gap-1 rounded-md p-3 text-sm tabular-nums"
+              />
+            ) : (
+              <p className="bg-surface-1 rounded-md p-3 text-sm">
+                {weeks && !pack ? `${periodsLabel(count, weeks)}. ` : ""}
+                Total{" "}
+                <span className="font-semibold tabular-nums">
+                  {formatMoney(quote.totalMinor, currency)}
+                </span>
+                {quote.savingMinor > 0 &&
+                  `, ${formatMoney(quote.savingMinor, currency)} off`}
+                .
+              </p>
+            ))}
           {owner && (
             <div className="flex flex-col gap-2">
               <Label htmlFor="record-total">
@@ -270,7 +316,13 @@ export function PurchaseList({ held }: { held: Held }) {
           className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs"
         >
           <span>
-            Paid ahead: {p.label} · {formatMoney(p.totalMinor, p.currency)}
+            {p.months === 1 ? "First payment" : "Paid ahead"}: {p.label} ·{" "}
+            {formatMoney(p.totalMinor, p.currency)}
+            {p.joiningFeeMinor > 0
+              ? ` (includes ${formatMoney(p.joiningFeeMinor, p.currency)} joining fee)`
+              : p.joiningFeeWaived
+                ? " (joining fee waived)"
+                : ""}
           </span>
           {owner && (
             <ConfirmDialog
