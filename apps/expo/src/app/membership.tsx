@@ -521,9 +521,7 @@ function PayStep({
             <Muted>{`${upfront.firstMonthLabel} to ${lastDayLabel}`}</Muted>
           ) : null}
           {quote &&
-          (quote.joiningFeeMinor > 0 ||
-            months > 1 ||
-            quote.savingMinor > 0) ? (
+          (quote.joiningFeeMinor > 0 || months > 1 || quote.savingMinor > 0) ? (
             <View
               style={{
                 borderTopWidth: 1,

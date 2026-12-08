@@ -43,7 +43,9 @@ export function PaymentBreakdownList({
       {savingMinor > 0 && (
         <div className="flex items-center justify-between gap-3">
           <dt className="text-success">Pay ahead discount</dt>
-          <dd className="text-success">−{formatMoney(savingMinor, currency)}</dd>
+          <dd className="text-success">
+            −{formatMoney(savingMinor, currency)}
+          </dd>
         </div>
       )}
       {(joiningFeeMinor > 0 || joiningFeeWaived) && (

@@ -77,7 +77,8 @@ function requirePeriodPlan(plan: PlanRow) {
   if (plan.kind === "pack") {
     throw new TRPCError({
       code: "BAD_REQUEST",
-      message: "A class pack has no discount, minimum, class limit or joining fee.",
+      message:
+        "A class pack has no discount, minimum, class limit or joining fee.",
     });
   }
 }

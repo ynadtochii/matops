@@ -201,7 +201,9 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
     !plan.archived &&
     priced &&
     !plan.staffOnly &&
-    (!plan.paymentLinkUrl || plan.pack || Boolean(plan.joiningFeeMinor)) &&
+    (!plan.paymentLinkUrl ||
+      Boolean(plan.pack) ||
+      Boolean(plan.joiningFeeMinor)) &&
     methodsOn.length === 0;
 
   return (
@@ -339,7 +341,9 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
 
           <dt className="text-muted-foreground">Members keep it until</dt>
           <dd>
-            {plan.membersKeepUntil ? formatDay(plan.membersKeepUntil) : "No limit"}
+            {plan.membersKeepUntil
+              ? formatDay(plan.membersKeepUntil)
+              : "No limit"}
           </dd>
 
           {priced && (
@@ -413,7 +417,9 @@ function PlanCard({ plan, methods }: { plan: Plan; methods: Method[] }) {
               )}
 
               <dt className="text-muted-foreground">Classes</dt>
-              <dd>{classLimitLabel(plan.classesPerPeriod, plan.periodWeeks)}</dd>
+              <dd>
+                {classLimitLabel(plan.classesPerPeriod, plan.periodWeeks)}
+              </dd>
             </>
           )}
         </dl>
@@ -536,8 +542,7 @@ function EditPlanDialog({
     owner && priced
       ? methods
           .filter(
-            (m) =>
-              plan.methodsOff.includes(m.id) !== methodsOff.includes(m.id),
+            (m) => plan.methodsOff.includes(m.id) !== methodsOff.includes(m.id),
           )
           .map((m) => ({ methodId: m.id, on: !methodsOff.includes(m.id) }))
       : [];
@@ -552,7 +557,12 @@ function EditPlanDialog({
     methodChanges.length > 0;
 
   const canSubmit =
-    dirty && saleValid && !keepProblem && joiningValid && classesValid && !saving;
+    dirty &&
+    saleValid &&
+    !keepProblem &&
+    joiningValid &&
+    classesValid &&
+    !saving;
 
   const toggleMethod = (id: string) => {
     setMethodsOff((prev) =>
@@ -751,9 +761,7 @@ function EditPlanDialog({
                           on={on}
                           pressed={on}
                           hint={
-                            on
-                              ? `Stop taking ${m.label}`
-                              : `Take ${m.label}`
+                            on ? `Stop taking ${m.label}` : `Take ${m.label}`
                           }
                           onClick={
                             saving ? undefined : () => toggleMethod(m.id)
@@ -1517,8 +1525,7 @@ export function NewPlanDialog({
             if (problem) return;
             const parsedJoining =
               owner && !pack ? parseMinorAmount(joiningFee) : null;
-            const joiningFeeMinor =
-              parsedJoining !== null ? parsedJoining : undefined;
+            const joiningFeeMinor = parsedJoining ?? undefined;
             const parsed = CreateAccessPlanSchema.safeParse({
               name,
               description,

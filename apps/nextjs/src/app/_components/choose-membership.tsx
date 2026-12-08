@@ -50,9 +50,9 @@ import { Textarea } from "@matops/ui/textarea";
 import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
-import { PaymentBreakdownList } from "./memberships/payment-breakdown-list";
 import { useEntity } from "./entity";
 import { useReceiptUpload } from "./file-upload";
+import { PaymentBreakdownList } from "./memberships/payment-breakdown-list";
 import { CARD, METHOD_ICONS } from "./payment-method-icons";
 import { cardClass, Eyebrow } from "./primitives";
 import { SkeletonCard } from "./skeletons";
@@ -338,7 +338,12 @@ function PayStep({
   const joiningFeeMinor = upfront?.joiningFeeMinor ?? 0;
   const [months, setMonths] = useState(minMonths);
   const quote = upfront
-    ? paymentBreakdown(upfront.monthlyMinor, upfront.rule, months, joiningFeeMinor)
+    ? paymentBreakdown(
+        upfront.monthlyMinor,
+        upfront.rule,
+        months,
+        joiningFeeMinor,
+      )
     : null;
   const hint = upfront
     ? upfrontHint(upfront.monthlyMinor, upfront.rule, months)

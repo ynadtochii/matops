@@ -30,8 +30,8 @@ import { Textarea } from "@matops/ui/textarea";
 import { toast } from "@matops/ui/toast";
 
 import { useTRPC } from "~/trpc/react";
-import { PaymentBreakdownList } from "./memberships/payment-breakdown-list";
 import { useOrganization } from "./entity";
+import { PaymentBreakdownList } from "./memberships/payment-breakdown-list";
 
 type Held = RouterOutputs["accessPlan"]["forUser"][number];
 type Plan = RouterOutputs["accessPlan"]["list"][number];
@@ -117,9 +117,7 @@ export function RecordMonthsDialog({
           onSubmit={(e) => {
             e.preventDefault();
             if (!valid) {
-              setError(
-                `Pick ${minAllowed} to ${MAX_UPFRONT_MONTHS} ${nouns}.`,
-              );
+              setError(`Pick ${minAllowed} to ${MAX_UPFRONT_MONTHS} ${nouns}.`);
               return;
             }
             const custom = total.trim()
@@ -192,8 +190,8 @@ export function RecordMonthsDialog({
                 }
               />
               <span>
-                Waive joining fee (
-                {formatMoney(held.joiningFeeMinor, currency)})
+                Waive joining fee ({formatMoney(held.joiningFeeMinor, currency)}
+                )
               </span>
             </label>
           )}

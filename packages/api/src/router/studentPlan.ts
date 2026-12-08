@@ -75,7 +75,10 @@ export const studentPlanRouter = {
           message: "Only students choose a membership.",
         });
       }
-      const priorConfirmed = await hasPriorConfirmedMembership(ctx.db, personId);
+      const priorConfirmed = await hasPriorConfirmedMembership(
+        ctx.db,
+        personId,
+      );
       const plan = (
         await loadChoosablePlans(ctx.db, ctx.entity.id, {
           joiningFeeApplies: !priorConfirmed,

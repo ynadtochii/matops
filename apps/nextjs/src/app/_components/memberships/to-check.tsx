@@ -10,7 +10,6 @@ import {
   formatDay,
   formatMoney,
   paymentBreakdown,
-  periodsLabel,
 } from "@matops/domain";
 import { cn } from "@matops/ui";
 import { Badge } from "@matops/ui/badge";
@@ -205,7 +204,8 @@ function ClaimsWaiting() {
                   c.confirm.joiningFeeMinor,
                 )
               : null;
-          const totalMinor = c.confirm.totalMinor ?? breakdown?.totalMinor ?? null;
+          const totalMinor =
+            c.confirm.totalMinor ?? breakdown?.totalMinor ?? null;
           const rangeLabel =
             c.purchase && c.purchase.months > 1
               ? `${formatDay(c.month)} to ${c.purchase.lastMonthLabel}`

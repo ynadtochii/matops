@@ -1682,13 +1682,19 @@ export const monthPaymentProcedures = {
       if (moveStart) await moveStartTo(ctx.db, locked, loaded, startsOn);
       const assignment = await loadAssignment(ctx.db, loaded.id);
       const firstMonth = moveStart ? startsOn : claimFirstMonth;
-      const quote = await quotePurchase(ctx.db, assignment, months, firstMonth, {
-        allowBelowMinimum: isOwner(ctx.orgMembership),
-        recordedJoiningFee: {
-          feeMinor: purchase?.joiningFeeMinor ?? 0,
-          waived: purchase?.joiningFeeWaived ?? false,
+      const quote = await quotePurchase(
+        ctx.db,
+        assignment,
+        months,
+        firstMonth,
+        {
+          allowBelowMinimum: isOwner(ctx.orgMembership),
+          recordedJoiningFee: {
+            feeMinor: purchase?.joiningFeeMinor ?? 0,
+            waived: purchase?.joiningFeeWaived ?? false,
+          },
         },
-      });
+      );
       const payment = {
         paymentMethodId: held.paymentMethodId,
         cashPaidTo: held.cashPaidTo,

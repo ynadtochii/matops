@@ -228,7 +228,9 @@ describe("joining fee on a plan", () => {
         [recordAssignment],
       )
     ).rows;
-    expect(purchases).toEqual([{ total_minor: 15800, joining_fee_minor: 2000 }]);
+    expect(purchases).toEqual([
+      { total_minor: 15800, joining_fee_minor: 2000 },
+    ]);
   });
 
   it("treats a prior confirmed class pack as an existing membership so no joining fee is charged", async () => {
@@ -276,13 +278,14 @@ describe("joining fee on a plan", () => {
     try {
       const claims = await owner().accessPlan.claims();
       const row = claims.find((c) => c.assignmentId === assignId);
-      expect(row?.confirm.joiningFeeMinor).toBe(2000);
-      expect(row?.confirm.totalMinor).toBe(15800);
+      if (!row) throw new Error("Expected claim row");
+      expect(row.confirm.joiningFeeMinor).toBe(2000);
+      expect(row.confirm.totalMinor).toBe(15800);
 
       await owner().accessPlan.confirmClaim({
         assignmentId: assignId,
-        month: row!.month,
-        expectedVersion: row!.version,
+        month: row.month,
+        expectedVersion: row.version,
         months: 3,
       });
 
