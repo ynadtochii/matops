@@ -1,18 +1,29 @@
 import { timingSafeEqual } from "node:crypto";
 
 import type { DbExec } from "@matops/db";
-import type { PaymentReminderKind } from "@matops/domain";
-import { and, eq, inArray, isNotNull, isNull, withScope } from "@matops/db";
+import type { Money, PaymentReminderKind } from "@matops/domain";
+import { and, eq, inArray, isNotNull, isNull, or, withScope } from "@matops/db";
 import { db as defaultDb } from "@matops/db/client";
-import { entity, paymentReminder } from "@matops/db/schema";
 import {
+  accessAssignment,
+  accessPlan,
+  entity,
+  entityMembership,
+  membershipMonth,
+  paymentReminder,
+  person,
+} from "@matops/db/schema";
+import {
+  addLocalDays,
   buildPaymentReminderEmail,
   duePaymentReminder,
   isPaymentReminderHour,
   localDateISO,
+  periodPayable,
 } from "@matops/domain";
 import { renderEmail, sendEmail } from "@matops/notifications";
 
+import { packClassCounts } from "./class-limit";
 import { loadMonthBoard } from "./router/access-plan/months";
 
 /**
@@ -25,7 +36,6 @@ export const DEFAULT_PAYMENT_REMINDER_CAP = 50;
 export interface RunPaymentRemindersOptions {
   exec?: DbExec;
   now?: Date;
-  ignoreHour?: boolean;
   maxEmails?: number;
   appUrl?: string;
   send?: typeof sendEmail;
@@ -49,7 +59,7 @@ interface PendingReminder {
   kind: PaymentReminderKind;
   targetDate: string;
   planName: string;
-  amount: { priceMinor: number; currency: string } | null;
+  amount: Money | null;
   email: string;
 }
 
@@ -57,8 +67,9 @@ function reminderKey(
   assignmentId: string,
   periodStart: string,
   kind: PaymentReminderKind,
+  targetDate: string,
 ): string {
-  return `${assignmentId}:${periodStart}:${kind}`;
+  return `${assignmentId}:${periodStart}:${kind}:${targetDate}`;
 }
 
 function payUrlFor(
@@ -83,7 +94,6 @@ export async function runPaymentReminders(
 ): Promise<PaymentRemindersSummary> {
   const exec = options.exec ?? defaultDb;
   const now = options.now ?? new Date();
-  const ignoreHour = options.ignoreHour ?? false;
   const maxEmails = options.maxEmails ?? DEFAULT_PAYMENT_REMINDER_CAP;
   const send = options.send ?? sendEmail;
 
@@ -129,12 +139,17 @@ export async function runPaymentReminders(
       { organizationId: academy.organizationId, entityId: academy.id },
       async (tx): Promise<{ inWindow: boolean; items: PendingReminder[] }> => {
         const board = await loadMonthBoard(tx, { payOnly: true, now });
-        if (!ignoreHour && !isPaymentReminderHour(now, board.timeZone)) {
+        if (!isPaymentReminderHour(now, board.timeZone)) {
           return { inWindow: false, items: [] };
         }
 
         const today = localDateISO(now, board.timeZone);
-        const candidates: PendingReminder[] = [];
+        const matched: {
+          reminder: PendingReminder;
+          personId: string;
+          paid: boolean;
+          validUntil: string | null;
+        }[] = [];
 
         for (const row of board.rows) {
           const email = row.email?.trim();
@@ -150,21 +165,179 @@ export async function runPaymentReminders(
             today,
           );
           if (!match) continue;
-          candidates.push({
-            organizationId: academy.organizationId,
-            entityId: academy.id,
-            academyName: academy.name,
-            assignmentId: row.assignmentId,
-            periodStart: row.month,
-            kind: match.kind,
-            targetDate: match.targetDate,
-            planName: row.planName,
-            amount: row.amount,
-            email,
+          matched.push({
+            personId: row.userId,
+            paid: row.paid,
+            validUntil: row.validUntil,
+            reminder: {
+              organizationId: academy.organizationId,
+              entityId: academy.id,
+              academyName: academy.name,
+              assignmentId: row.assignmentId,
+              periodStart: row.month,
+              kind: match.kind,
+              targetDate: match.targetDate,
+              planName: row.planName,
+              amount: row.amount,
+              email,
+            },
           });
         }
 
-        if (candidates.length === 0) {
+        if (matched.length === 0) {
+          return { inWindow: true, items: [] };
+        }
+
+        const personIds = [...new Set(matched.map((m) => m.personId))];
+        const people = await tx
+          .select({ id: person.id, accountUserId: person.accountUserId })
+          .from(person)
+          .where(inArray(person.id, personIds));
+        const accountByPerson = new Map(
+          people.map((p) => [p.id, p.accountUserId]),
+        );
+        const accountIds = people
+          .map((p) => p.accountUserId)
+          .filter((id): id is string => id !== null);
+
+        const activeMemberships = await tx
+          .select({
+            personId: entityMembership.personId,
+            userId: entityMembership.userId,
+          })
+          .from(entityMembership)
+          .where(
+            and(
+              eq(entityMembership.status, "active"),
+              accountIds.length > 0
+                ? or(
+                    inArray(entityMembership.personId, personIds),
+                    and(
+                      isNull(entityMembership.personId),
+                      inArray(entityMembership.userId, accountIds),
+                    ),
+                  )
+                : inArray(entityMembership.personId, personIds),
+            ),
+          );
+        const activeByPerson = new Set(
+          activeMemberships
+            .map((m) => m.personId)
+            .filter((id): id is string => id !== null),
+        );
+        const activeByUser = new Set(
+          activeMemberships
+            .map((m) => m.userId)
+            .filter((id): id is string => id !== null),
+        );
+
+        const assignmentIds = matched.map((m) => m.reminder.assignmentId);
+        const metaRows = await tx
+          .select({
+            id: accessAssignment.id,
+            startsOn: accessAssignment.startsOn,
+            endMonth: accessAssignment.endMonth,
+            packClasses: accessPlan.packClasses,
+            onSaleFrom: accessPlan.onSaleFrom,
+            onSaleUntil: accessPlan.onSaleUntil,
+            membersKeepUntil: accessPlan.membersKeepUntil,
+          })
+          .from(accessAssignment)
+          .innerJoin(accessPlan, eq(accessPlan.id, accessAssignment.planId))
+          .where(inArray(accessAssignment.id, assignmentIds));
+        const metaByAssignment = new Map(metaRows.map((r) => [r.id, r]));
+
+        const paidAssignmentIds = matched
+          .filter((m) => m.paid)
+          .map((m) => m.reminder.assignmentId);
+        const reportedRows =
+          paidAssignmentIds.length > 0
+            ? await tx
+                .select({
+                  assignmentId: membershipMonth.assignmentId,
+                  month: membershipMonth.month,
+                })
+                .from(membershipMonth)
+                .where(
+                  and(
+                    inArray(membershipMonth.assignmentId, paidAssignmentIds),
+                    eq(membershipMonth.status, "reported"),
+                  ),
+                )
+            : [];
+        const reportedNext = new Set(
+          reportedRows.map((r) => `${r.assignmentId}:${r.month}`),
+        );
+
+        const packPersonIds = [
+          ...new Set(
+            matched
+              .filter((m) => {
+                const meta = metaByAssignment.get(m.reminder.assignmentId);
+                return meta?.packClasses != null && meta.endMonth !== null;
+              })
+              .map((m) => m.personId),
+          ),
+        ];
+        const packCounts = new Map<string, { used: number; limit: number }>();
+        for (const personId of packPersonIds) {
+          const counts = await packClassCounts(tx, {
+            personId,
+            accountUserId: accountByPerson.get(personId) ?? null,
+          });
+          for (const [id, count] of counts) {
+            packCounts.set(id, count);
+          }
+        }
+
+        const eligible: PendingReminder[] = [];
+        for (const m of matched) {
+          const accountId = accountByPerson.get(m.personId) ?? null;
+          const isActive =
+            activeByPerson.has(m.personId) ||
+            (accountId !== null && activeByUser.has(accountId));
+          if (!isActive) continue;
+
+          const meta = metaByAssignment.get(m.reminder.assignmentId);
+          if (!meta) continue;
+
+          const pack = packCounts.get(m.reminder.assignmentId);
+          if (pack !== undefined && pack.used >= pack.limit) continue;
+
+          const planDates = {
+            onSaleFrom: meta.onSaleFrom,
+            onSaleUntil: meta.onSaleUntil,
+            membersKeepUntil: meta.membersKeepUntil,
+          };
+          if (m.paid && m.validUntil !== null) {
+            const nextStart = addLocalDays(m.validUntil, 1);
+            if (reportedNext.has(`${m.reminder.assignmentId}:${nextStart}`)) {
+              continue;
+            }
+            if (
+              meta.packClasses === null &&
+              !periodPayable(planDates, {
+                startsOn: meta.startsOn,
+                periodStart: nextStart,
+                today,
+              })
+            ) {
+              continue;
+            }
+          } else if (
+            !periodPayable(planDates, {
+              startsOn: meta.startsOn,
+              periodStart: m.reminder.periodStart,
+              today,
+            })
+          ) {
+            continue;
+          }
+
+          eligible.push(m.reminder);
+        }
+
+        if (eligible.length === 0) {
           return { inWindow: true, items: [] };
         }
 
@@ -173,27 +346,33 @@ export async function runPaymentReminders(
             assignmentId: paymentReminder.assignmentId,
             periodStart: paymentReminder.periodStart,
             kind: paymentReminder.kind,
+            targetDate: paymentReminder.targetDate,
           })
           .from(paymentReminder)
           .where(
             inArray(
               paymentReminder.assignmentId,
-              candidates.map((c) => c.assignmentId),
+              eligible.map((c) => c.assignmentId),
             ),
           );
 
         const alreadySent = new Set(
           existing.map((e) =>
-            reminderKey(e.assignmentId, e.periodStart, e.kind),
+            reminderKey(e.assignmentId, e.periodStart, e.kind, e.targetDate),
           ),
         );
 
         return {
           inWindow: true,
-          items: candidates.filter(
+          items: eligible.filter(
             (c) =>
               !alreadySent.has(
-                reminderKey(c.assignmentId, c.periodStart, c.kind),
+                reminderKey(
+                  c.assignmentId,
+                  c.periodStart,
+                  c.kind,
+                  c.targetDate,
+                ),
               ),
           ),
         };
@@ -225,12 +404,18 @@ export async function runPaymentReminders(
         footer: draft.footer,
       });
 
+      const key = reminderKey(
+        item.assignmentId,
+        item.periodStart,
+        item.kind,
+        item.targetDate,
+      );
       const result = await send({
         to: item.email,
         subject: draft.subject,
         html: rendered.html,
         text: rendered.text,
-        idempotencyKey: `pay-rem:${item.assignmentId}:${item.periodStart}:${item.kind}`,
+        idempotencyKey: `pay-rem:${key}`,
       });
 
       if (result.ok && result.sent) {
@@ -244,6 +429,7 @@ export async function runPaymentReminders(
                 assignmentId: item.assignmentId,
                 periodStart: item.periodStart,
                 kind: item.kind,
+                targetDate: item.targetDate,
               })
               .onConflictDoNothing();
           },
@@ -283,9 +469,8 @@ export interface PaymentRemindersCronOptions extends RunPaymentRemindersOptions 
 /**
  * HTTP handler for `POST /api/cron/payment-reminders`.
  *
- * Fails closed (503) when `CRON_SECRET` is unset, rejects invalid Bearer
- * tokens with 401, and supports `?force=1` to bypass the 09:00 local-hour
- * gate during manual verification.
+ * Fails closed (503) when `CRON_SECRET` is unset and rejects invalid Bearer
+ * tokens with 401.
  */
 export async function paymentRemindersCronResponse(
   request: Request,
@@ -301,13 +486,9 @@ export async function paymentRemindersCronResponse(
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const url = new URL(request.url);
-  const force = url.searchParams.get("force") === "1";
-
   const summary = await runPaymentReminders({
     exec: options.exec,
     now: options.now,
-    ignoreHour: options.ignoreHour ?? force,
     maxEmails: options.maxEmails,
     appUrl: options.appUrl,
     send: options.send,

@@ -703,9 +703,11 @@ export const membershipAccessHold = pgTable(
 /**
  * Deduplication log for automated membership payment reminder emails.
  *
- * One row per `(organization, assignment, periodStart, kind)` guarantees that
- * running the scheduled reminder sweep multiple times never emails a student
- * twice for the same period and reminder kind.
+ * One row per `(organization, assignment, periodStart, kind, targetDate)`
+ * guarantees that running the scheduled reminder sweep multiple times never
+ * emails a student twice for the same reminder target, while still allowing
+ * an unpaid-deadline `expires_soon` and a later paid-period `expires_soon`
+ * (or a moved due date) in the same period.
  */
 export const paymentReminder = pgTable(
   "payment_reminder",
@@ -718,6 +720,7 @@ export const paymentReminder = pgTable(
     assignmentId: t.uuid().notNull(),
     periodStart: t.date().notNull(),
     kind: t.text().$type<PaymentReminderKind>().notNull(),
+    targetDate: t.date().notNull(),
     sentAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
   }),
   (table) => [
@@ -726,6 +729,7 @@ export const paymentReminder = pgTable(
       table.assignmentId,
       table.periodStart,
       table.kind,
+      table.targetDate,
     ),
     index("payment_reminder_by_assignment").on(table.assignmentId),
     foreignKey({

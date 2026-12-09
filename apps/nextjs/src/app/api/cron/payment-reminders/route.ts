@@ -2,8 +2,6 @@ import { paymentRemindersCronResponse } from "@matops/api/payment-reminders";
 
 import { env } from "~/env";
 
-export const dynamic = "force-dynamic";
-
 export async function POST(request: Request) {
   const appUrl =
     env.APP_URL ??

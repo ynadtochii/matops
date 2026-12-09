@@ -9,6 +9,7 @@ import {
   membershipAccessHold,
   membershipMonth,
   membershipPurchase,
+  paymentReminder,
 } from "@matops/db/schema";
 import {
   canSwapChosenPlan,
@@ -191,6 +192,9 @@ export const studentPlanRouter = {
           .where(inArray(accessAssignment.id, ended));
       }
       for (const m of current) {
+        await ctx.db
+          .delete(paymentReminder)
+          .where(eq(paymentReminder.assignmentId, m.assignmentId));
         await ctx.db
           .delete(membershipMonth)
           .where(eq(membershipMonth.assignmentId, m.assignmentId));

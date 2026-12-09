@@ -260,59 +260,42 @@ export async function deleteOrganizationAssignments(
   // the delete below is refused. `membership_month_audit` deliberately has no
   // such key and is NOT deleted: who marked which month paid outlives the
   // membership it was about.
-  await exec.delete(membershipMonth).where(
-    and(
-      eq(membershipMonth.organizationId, organizationId),
-      inArray(
-        membershipMonth.assignmentId,
-        exec
-          .select({ id: accessAssignment.id })
-          .from(accessAssignment)
-          .where(
-            and(
-              eq(accessAssignment.organizationId, organizationId),
-              eq(accessAssignment.personId, personId),
-            ),
-          ),
+  const personAssignmentIds = exec
+    .select({ id: accessAssignment.id })
+    .from(accessAssignment)
+    .where(
+      and(
+        eq(accessAssignment.organizationId, organizationId),
+        eq(accessAssignment.personId, personId),
       ),
-    ),
-  );
+    );
 
-  await exec.delete(membershipPurchase).where(
-    and(
-      eq(membershipPurchase.organizationId, organizationId),
-      inArray(
-        membershipPurchase.assignmentId,
-        exec
-          .select({ id: accessAssignment.id })
-          .from(accessAssignment)
-          .where(
-            and(
-              eq(accessAssignment.organizationId, organizationId),
-              eq(accessAssignment.personId, personId),
-            ),
-          ),
+  await exec
+    .delete(membershipMonth)
+    .where(
+      and(
+        eq(membershipMonth.organizationId, organizationId),
+        inArray(membershipMonth.assignmentId, personAssignmentIds),
       ),
-    ),
-  );
+    );
 
-  await exec.delete(paymentReminder).where(
-    and(
-      eq(paymentReminder.organizationId, organizationId),
-      inArray(
-        paymentReminder.assignmentId,
-        exec
-          .select({ id: accessAssignment.id })
-          .from(accessAssignment)
-          .where(
-            and(
-              eq(accessAssignment.organizationId, organizationId),
-              eq(accessAssignment.personId, personId),
-            ),
-          ),
+  await exec
+    .delete(membershipPurchase)
+    .where(
+      and(
+        eq(membershipPurchase.organizationId, organizationId),
+        inArray(membershipPurchase.assignmentId, personAssignmentIds),
       ),
-    ),
-  );
+    );
+
+  await exec
+    .delete(paymentReminder)
+    .where(
+      and(
+        eq(paymentReminder.organizationId, organizationId),
+        inArray(paymentReminder.assignmentId, personAssignmentIds),
+      ),
+    );
 
   // The scheduled plan changes point at two assignments each, so they go
   // first. The record of a change is only meaningful while the memberships it

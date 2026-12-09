@@ -177,7 +177,7 @@ describe("payment reminders sweep", () => {
     expect(sent[0]?.to).toBe(`${UNPAID_STUDENT}@test.local`);
     expect(sent[0]?.subject).toContain("expires soon");
     expect(sent[0]?.idempotencyKey).toBe(
-      `pay-rem:${unpaidAssignmentId}:2026-09-01:expires_soon`,
+      `pay-rem:${unpaidAssignmentId}:2026-09-01:expires_soon:2026-09-08`,
     );
 
     // Running again in the same window is strictly idempotent.
@@ -201,7 +201,7 @@ describe("payment reminders sweep", () => {
     expect(sent[1]?.to).toBe(`${UNPAID_STUDENT}@test.local`);
     expect(sent[1]?.subject).toContain("ends today");
     expect(sent[1]?.idempotencyKey).toBe(
-      `pay-rem:${unpaidAssignmentId}:2026-09-01:expired`,
+      `pay-rem:${unpaidAssignmentId}:2026-09-01:expired:2026-09-08`,
     );
   });
 
@@ -219,8 +219,135 @@ describe("payment reminders sweep", () => {
     expect(summary.sent).toBe(1);
     expect(sent[0]).toMatchObject({
       to: `${PAID_STUDENT}@test.local`,
-      idempotencyKey: `pay-rem:${paidAssignmentId}:2026-09-01:expires_soon`,
+      idempotencyKey: `pay-rem:${paidAssignmentId}:2026-09-01:expires_soon:2026-09-30`,
     });
+  });
+
+  it("still sends paid expires_soon after an unpaid expires_soon in the same period", async () => {
+    const sent: { to: string | string[]; idempotencyKey?: string }[] = [];
+    const fakeSend = (payload: {
+      to: string | string[];
+      idempotencyKey?: string;
+    }) => {
+      sent.push(payload);
+      return Promise.resolve({
+        sent: true,
+        ok: true,
+        outcome: "accepted" as const,
+      });
+    };
+
+    // 2026-09-05: unpaid expires_soon for 2026-09-08 deadline.
+    await runPaymentReminders({
+      exec: h.exec,
+      now: new Date("2026-09-05T06:15:00Z"),
+      send: fakeSend,
+    });
+    expect(sent).toHaveLength(1);
+
+    // Student pays September; on 2026-09-27 they should get paid expires_soon for 2026-09-30.
+    await owner().accessPlan.markMonth({
+      assignmentId: unpaidAssignmentId,
+      month: "2026-09-01",
+      paid: true,
+    });
+    await runPaymentReminders({
+      exec: h.exec,
+      now: new Date("2026-09-27T06:05:00Z"),
+      send: fakeSend,
+    });
+    expect(
+      sent.some(
+        (s) =>
+          s.to === `${UNPAID_STUDENT}@test.local` &&
+          s.idempotencyKey ===
+            `pay-rem:${unpaidAssignmentId}:2026-09-01:expires_soon:2026-09-30`,
+      ),
+    ).toBe(true);
+  });
+
+  it("skips archived members and allows self-chosen plan swap after a reminder", async () => {
+    // Archive unpaid student; they should no longer be emailed.
+    const roster = await owner().membership.members();
+    const unpaidMember = roster.find((m) => m.userId === UNPAID_STUDENT);
+    if (!unpaidMember) throw new Error("expected unpaid member on roster");
+    await owner().membership.archive({ memberId: unpaidMember.memberId });
+
+    const sent: { to: string | string[] }[] = [];
+    const summary = await runPaymentReminders({
+      exec: h.exec,
+      now: new Date("2026-09-08T06:10:00Z"),
+      send: (payload) => {
+        sent.push(payload);
+        return Promise.resolve({ sent: true, ok: true, outcome: "accepted" });
+      },
+    });
+    expect(summary.sent).toBe(0);
+    expect(sent).toHaveLength(0);
+
+    // A student who chose a plan and received an expired reminder can still swap plans.
+    const secondPlanId = (
+      await owner().accessPlan.create({
+        name: "Twice a week",
+        entityIds: [ACAD],
+        priceMinor: 6000,
+        currency: "EUR",
+      })
+    ).id;
+    const swapper = "u_rem_swapper";
+    await h.close();
+    h = await harness([
+      {
+        id: ACAD,
+        code: "701699",
+        members: [
+          { userId: OWNER, role: "owner", status: "active" },
+          { userId: swapper, role: "student", status: "active" },
+        ],
+      },
+    ]);
+    await h.exec
+      .update(entity)
+      .set({ membershipEnforcedAt: new Date("2026-09-01T00:00:00Z") })
+      .where(eq(entity.id, ACAD));
+    await owner().accessPlan.setPolicy({
+      graceDays: 7,
+      calendarTimeZone: "Europe/Kyiv",
+    });
+    const p1 = (
+      await owner().accessPlan.create({
+        name: "Plan A",
+        entityIds: [ACAD],
+        priceMinor: 5000,
+        currency: "EUR",
+      })
+    ).id;
+    const p2 = (
+      await owner().accessPlan.create({
+        name: "Plan B",
+        entityIds: [ACAD],
+        priceMinor: 6000,
+        currency: "EUR",
+      })
+    ).id;
+    expect(secondPlanId).toBeTruthy();
+
+    vi.setSystemTime(new Date("2026-09-01T05:00:00Z"));
+    await h.as(swapper, ACAD).studentPlan.choose({ planId: p1 });
+
+    // 09:10 Kyiv same day triggers `expired` reminder for the self-chosen plan.
+    const rem = await runPaymentReminders({
+      exec: h.exec,
+      now: new Date("2026-09-01T06:10:00Z"),
+      send: () =>
+        Promise.resolve({ sent: true, ok: true, outcome: "accepted" }),
+    });
+    expect(rem.sent).toBe(1);
+
+    // Swapping plans must not fail with a payment_reminder FK violation.
+    await expect(
+      h.as(swapper, ACAD).studentPlan.choose({ planId: p2 }),
+    ).resolves.toBeDefined();
   });
 
   it("ignores academies where payments are not enforced", async () => {
