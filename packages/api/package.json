@@ -19,6 +19,10 @@
       "types": "./src/card-payment.ts",
       "default": "./src/card-payment.ts"
     },
+    "./payment-reminders": {
+      "types": "./src/payment-reminders.ts",
+      "default": "./src/payment-reminders.ts"
+    },
     "./secret-box": {
       "types": "./src/secret-box.ts",
       "default": "./src/secret-box.ts"

@@ -9,7 +9,12 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-import type { PaymentMethodKind, PeriodMode, PlanKind } from "@matops/domain";
+import type {
+  PaymentMethodKind,
+  PaymentReminderKind,
+  PeriodMode,
+  PlanKind,
+} from "@matops/domain";
 
 import { organization, user } from "./auth-schema";
 import { entity } from "./entity-schema";
@@ -691,6 +696,46 @@ export const membershipAccessHold = pgTable(
     check(
       "membership_access_hold_resolution_complete",
       sql`(resolved_at is null and resolved_by is null and resolution_reason is null) or (resolved_at is not null and resolution_reason is not null)`,
+    ),
+  ],
+);
+
+/**
+ * Deduplication log for automated membership payment reminder emails.
+ *
+ * One row per `(organization, assignment, periodStart, kind)` guarantees that
+ * running the scheduled reminder sweep multiple times never emails a student
+ * twice for the same period and reminder kind.
+ */
+export const paymentReminder = pgTable(
+  "payment_reminder",
+  (t) => ({
+    id: t.uuid().notNull().primaryKey().defaultRandom(),
+    organizationId: t
+      .text()
+      .notNull()
+      .references(() => organization.id),
+    assignmentId: t.uuid().notNull(),
+    periodStart: t.date().notNull(),
+    kind: t.text().$type<PaymentReminderKind>().notNull(),
+    sentAt: t.timestamp({ withTimezone: true }).notNull().defaultNow(),
+  }),
+  (table) => [
+    uniqueIndex("payment_reminder_once").on(
+      table.organizationId,
+      table.assignmentId,
+      table.periodStart,
+      table.kind,
+    ),
+    index("payment_reminder_by_assignment").on(table.assignmentId),
+    foreignKey({
+      name: "payment_reminder_assignment_same_org",
+      columns: [table.organizationId, table.assignmentId],
+      foreignColumns: [accessAssignment.organizationId, accessAssignment.id],
+    }),
+    check(
+      "payment_reminder_kind_known",
+      sql`kind in ('expires_soon', 'expired')`,
     ),
   ],
 );

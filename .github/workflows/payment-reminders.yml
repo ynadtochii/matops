@@ -1,0 +1,33 @@
+name: Payment reminders
+
+on:
+  schedule:
+    # Runs hourly so each academy's sweep fires during its own 09:00–09:59 local hour.
+    - cron: "0 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Bypass the 09:00 local-hour check (for manual testing)"
+        type: boolean
+        default: false
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.CRON_SECRET != '' && secrets.APP_URL != '' }}
+    steps:
+      - name: Trigger payment reminders sweep
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ secrets.APP_URL }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          BASE="${APP_URL%/}"
+          URL="${BASE}/api/cron/payment-reminders"
+          if [ "${FORCE}" = "true" ]; then
+            URL="${URL}?force=1"
+          fi
+          curl -sfS -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${URL}"
+          echo ""

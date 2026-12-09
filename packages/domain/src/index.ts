@@ -49,6 +49,7 @@ export * from "./payments";
 export * from "./plan-price";
 export * from "./payment-link";
 export * from "./payment-method";
+export * from "./payment-reminder";
 export * from "./phone";
 export * from "./query-window";
 export * from "./rank";

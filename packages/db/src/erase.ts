@@ -17,6 +17,7 @@ import {
   membershipPurchase,
   notification,
   notificationRecipient,
+  paymentReminder,
   person,
   rankCorrection,
   rankPromotion,
@@ -282,6 +283,24 @@ export async function deleteOrganizationAssignments(
       eq(membershipPurchase.organizationId, organizationId),
       inArray(
         membershipPurchase.assignmentId,
+        exec
+          .select({ id: accessAssignment.id })
+          .from(accessAssignment)
+          .where(
+            and(
+              eq(accessAssignment.organizationId, organizationId),
+              eq(accessAssignment.personId, personId),
+            ),
+          ),
+      ),
+    ),
+  );
+
+  await exec.delete(paymentReminder).where(
+    and(
+      eq(paymentReminder.organizationId, organizationId),
+      inArray(
+        paymentReminder.assignmentId,
         exec
           .select({ id: accessAssignment.id })
           .from(accessAssignment)
