@@ -8,7 +8,7 @@ import {
   paymentRemindersCronResponse,
   runPaymentReminders,
 } from "../src/payment-reminders";
-import { harness } from "./helpers";
+import { harness, memberId } from "./helpers";
 
 const ACAD = "acad_pay_rem";
 const OWNER = "u_rem_owner";
@@ -51,6 +51,12 @@ describe("payment reminders sweep", () => {
     await owner().accessPlan.setPolicy({
       graceDays: 7,
       calendarTimeZone: "Europe/Kyiv",
+    });
+    await owner().paymentMethod.save({
+      kind: "cash",
+      label: "Cash",
+      details: "",
+      enabled: true,
     });
 
     paidAssignmentId = (
@@ -118,12 +124,13 @@ describe("payment reminders sweep", () => {
     vi.useRealTimers();
   });
 
-  it("skips academies outside 09:00–09:59 local time", async () => {
+  it("respects an explicit targetHour gate when provided", async () => {
     const sent: unknown[] = [];
-    // Europe/Kyiv is UTC+3 in September, so 05:30 UTC is 08:30 local.
+    // Europe/Kyiv is UTC+3 in September, so 05:30 UTC is 08:30 local (not hour 9).
     const summary = await runPaymentReminders({
       exec: h.exec,
       now: new Date("2026-09-08T05:30:00Z"),
+      targetHour: 9,
       send: (payload) => {
         sent.push(payload);
         return Promise.resolve({ sent: true, ok: true, outcome: "accepted" });
@@ -160,10 +167,10 @@ describe("payment reminders sweep", () => {
     };
 
     // graceDays=7 on 2026-09-01 → deadlineOn = 2026-09-08.
-    // 3 days before = 2026-09-05 at 09:15 Europe/Kyiv (06:15 UTC).
+    // 3 days before = 2026-09-05 at the daily 09:00 UTC sweep (10:00 Lisbon / 11:00 CET / 12:00 Kyiv in summer).
     const soon = await runPaymentReminders({
       exec: h.exec,
-      now: new Date("2026-09-05T06:15:00Z"),
+      now: new Date("2026-09-05T09:00:00Z"),
       appUrl: "https://app.matops.test",
       send: fakeSend,
     });
@@ -189,11 +196,11 @@ describe("payment reminders sweep", () => {
     expect(repeat.sent).toBe(0);
     expect(sent).toHaveLength(1);
 
-    // Same day the deadline ends = 2026-09-08 at 09:10 Europe/Kyiv (06:10 UTC).
+    // Same day the deadline ends = 2026-09-08 at the daily 09:00 UTC sweep.
     // Claimed student is never emailed.
     const ended = await runPaymentReminders({
       exec: h.exec,
-      now: new Date("2026-09-08T06:10:00Z"),
+      now: new Date("2026-09-08T09:00:00Z"),
       send: fakeSend,
     });
     expect(ended.sent).toBe(1);
@@ -269,7 +276,9 @@ describe("payment reminders sweep", () => {
   it("skips archived members and allows self-chosen plan swap after a reminder", async () => {
     // Archive unpaid student; they should no longer be emailed.
     const roster = await owner().membership.members();
-    const unpaidMember = roster.find((m) => m.userId === UNPAID_STUDENT);
+    const unpaidMember = roster.find(
+      (m) => m.memberId === memberId(ACAD, UNPAID_STUDENT),
+    );
     if (!unpaidMember) throw new Error("expected unpaid member on roster");
     await owner().membership.archive({ memberId: unpaidMember.memberId });
 
@@ -313,6 +322,12 @@ describe("payment reminders sweep", () => {
     await owner().accessPlan.setPolicy({
       graceDays: 7,
       calendarTimeZone: "Europe/Kyiv",
+    });
+    await owner().paymentMethod.save({
+      kind: "cash",
+      label: "Cash",
+      details: "",
+      enabled: true,
     });
     const p1 = (
       await owner().accessPlan.create({

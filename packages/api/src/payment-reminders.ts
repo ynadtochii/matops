@@ -36,6 +36,11 @@ export const DEFAULT_PAYMENT_REMINDER_CAP = 50;
 export interface RunPaymentRemindersOptions {
   exec?: DbExec;
   now?: Date;
+  /**
+   * Optional academy-local hour (0–23) gate. When omitted (default for the
+   * once-daily 09:00 UTC Europe sweep), every active enforced academy is swept.
+   */
+  targetHour?: number;
   maxEmails?: number;
   appUrl?: string;
   send?: typeof sendEmail;
@@ -94,6 +99,7 @@ export async function runPaymentReminders(
 ): Promise<PaymentRemindersSummary> {
   const exec = options.exec ?? defaultDb;
   const now = options.now ?? new Date();
+  const targetHour = options.targetHour;
   const maxEmails = options.maxEmails ?? DEFAULT_PAYMENT_REMINDER_CAP;
   const send = options.send ?? sendEmail;
 
@@ -139,7 +145,10 @@ export async function runPaymentReminders(
       { organizationId: academy.organizationId, entityId: academy.id },
       async (tx): Promise<{ inWindow: boolean; items: PendingReminder[] }> => {
         const board = await loadMonthBoard(tx, { payOnly: true, now });
-        if (!isPaymentReminderHour(now, board.timeZone)) {
+        if (
+          targetHour !== undefined &&
+          !isPaymentReminderHour(now, board.timeZone, targetHour)
+        ) {
           return { inWindow: false, items: [] };
         }
 
@@ -489,6 +498,7 @@ export async function paymentRemindersCronResponse(
   const summary = await runPaymentReminders({
     exec: options.exec,
     now: options.now,
+    targetHour: options.targetHour,
     maxEmails: options.maxEmails,
     appUrl: options.appUrl,
     send: options.send,
