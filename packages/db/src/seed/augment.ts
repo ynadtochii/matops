@@ -41,6 +41,7 @@ import {
   membershipMonthAudit,
   membershipPolicy,
   notification,
+  paymentReminder,
   person,
   rankPromotion,
   user,
@@ -771,6 +772,11 @@ export async function clearAcademy(
       exec
         .delete(membershipMonthAudit)
         .where(inArray(membershipMonthAudit.assignmentId, heldIds)),
+    );
+    await del("payment_reminder", () =>
+      exec
+        .delete(paymentReminder)
+        .where(inArray(paymentReminder.assignmentId, heldIds)),
     );
     await del("membership_month", () =>
       exec

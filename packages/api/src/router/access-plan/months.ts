@@ -492,10 +492,10 @@ function requireMonthVersion(
 
 export async function loadMonthBoard(
   db: TenantTx,
-  { payOnly = false }: { payOnly?: boolean } = {},
+  { payOnly = false, now = new Date() }: { payOnly?: boolean; now?: Date } = {},
 ) {
   const calendar = await membershipCalendar(db);
-  const today = localDateISO(new Date(), calendar.timeZone);
+  const today = localDateISO(now, calendar.timeZone);
 
   const running = await db
     .select({
@@ -673,12 +673,12 @@ export async function loadMonthBoard(
         recorded: months.filter((m) => m.assignmentId === a.id),
         policy: calendar,
       }),
-      overdue: paymentRequired && deadline.getTime() <= Date.now(),
+      overdue: paymentRequired && deadline.getTime() <= now.getTime(),
     };
   });
 
   return {
-    month: monthOf(new Date(), calendar.timeZone),
+    month: monthOf(now, calendar.timeZone),
     timeZone: calendar.timeZone,
     paidCount: rows.filter((r) => r.paid).length,
     // Plans an owner has not priced yet. Named rather than counted into a

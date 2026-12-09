@@ -1,0 +1,23 @@
+name: Payment reminders
+
+on:
+  schedule:
+    # Once daily at 09:00 UTC (~09:00 Lisbon / ~10:00 CET / ~11:00 Kyiv in winter).
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    if: ${{ secrets.CRON_SECRET != '' && secrets.APP_URL != '' }}
+    steps:
+      - name: Trigger payment reminders sweep
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          BASE="${APP_URL%/}"
+          curl -sfS -X POST \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${BASE}/api/cron/payment-reminders"
+          echo ""

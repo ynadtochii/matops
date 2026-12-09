@@ -42,6 +42,7 @@ import {
   notificationNotice,
   organization,
   paymentMethod,
+  paymentReminder,
   person,
   productEvent,
   rankPromotion,
@@ -163,6 +164,11 @@ export async function removeAll(exec: SeedExec): Promise<TeardownReport> {
     exec
       .delete(membershipMonthAudit)
       .where(inArray(membershipMonthAudit.organizationId, orgIds)),
+  );
+  await del("payment_reminder", () =>
+    exec
+      .delete(paymentReminder)
+      .where(inArray(paymentReminder.organizationId, orgIds)),
   );
   await del("membership_month", () =>
     exec
